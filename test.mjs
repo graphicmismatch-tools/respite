@@ -125,4 +125,162 @@ assert.deepEqual([...sd.frames[1][0]], [blue, blue]);
 assert.deepEqual([...sd.frames[2][0]], [red, 0]);
 assert.throws(() => C.fromSheet(sheetPx, 4, 2, 8, 8), /bigger/);
 
+// ellipse: symmetric, closed; filled covers the outline
+const ep = new Set();
+C.ellipse(0, 0, 6, 4, (x, y) => ep.add(x + ',' + y));
+for (const k of ep) { const [x, y] = k.split(',').map(Number); assert.ok(ep.has(6 - x + ',' + y) && ep.has(x + ',' + (4 - y))); }
+assert.ok(ep.has('0,2') && ep.has('6,2') && ep.has('3,0') && ep.has('3,4'));
+const ef = new Set();
+C.ellipse(0, 0, 6, 4, (x, y) => ef.add(x + ',' + y), true);
+assert.ok([...ep].every(k => ef.has(k)) && ef.has('3,2') && ef.size > ep.size);
+const rf = [];
+C.rect(0, 0, 2, 2, (x, y) => rf.push([x, y]), true);
+assert.equal(rf.length, 9);
+
+// layer opacity + blend modes
+const grey = C.rgba(128, 128, 128);
+assert.equal(C.blend(grey, C.rgba(255, 0, 0), 'multiply'), C.rgba(128, 0, 0));
+assert.equal(C.blend(grey, red, 'normal', 0), grey);
+assert.equal(C.blend(0, red, 'multiply'), red); // nothing underneath: plain paint
+const bd = C.newDoc(1, 1);
+C.addLayer(bd, 1);
+bd.frames[0][0][0] = C.rgba(0, 0, 0);
+bd.frames[0][1][0] = C.rgba(255, 255, 255);
+bd.layers[1].opacity = 128;
+assert.ok(Math.abs((C.composite(bd, 0)[0] & 255) - 128) <= 1);
+C.mergeDown(bd, 1);
+assert.equal(bd.layers.length, 1);
+assert.ok(Math.abs((bd.frames[0][0][0] & 255) - 128) <= 1);
+C.duplicateLayer(bd, 0);
+assert.equal(bd.layers[1].name, 'Layer 1 copy');
+assert.notEqual(bd.frames[0][0], bd.frames[0][1]);
+
+// canvas transforms
+const td = C.newDoc(2, 1);
+td.frames[0][0].set([red, blue]);
+C.rotateDoc(td, true);
+assert.deepEqual([td.w, td.h, ...td.frames[0][0]], [1, 2, red, blue]);
+C.rotateDoc(td, false);
+assert.deepEqual([td.w, td.h, ...td.frames[0][0]], [2, 1, red, blue]);
+C.flipDoc(td, 'h');
+assert.deepEqual([...td.frames[0][0]], [blue, red]);
+C.resizeCanvas(td, 4, 1, 1, 0);
+assert.deepEqual([...td.frames[0][0]], [0, blue, red, 0]);
+assert.deepEqual(C.contentBounds(td), { x: 1, y: 0, w: 2, h: 1 });
+C.cropDoc(td, C.contentBounds(td));
+C.scaleDoc(td, 4, 2);
+assert.deepEqual([...td.frames[0][0]], [blue, blue, red, red, blue, blue, red, red]);
+
+// selections: masks, combine, wand, lasso
+const wpx = Uint32Array.of(red, red, blue, red, blue, blue, red, red, red); // 3x3
+const wm = C.wand(wpx, 3, 3, 0, 0);
+assert.deepEqual([...wm], [1, 1, 0, 1, 0, 0, 1, 1, 1]);
+assert.equal(C.wand(wpx, 3, 3, 0, 0, 0, false).filter(v => v).length, 6);
+const ws = C.maskSel(wm, 3, 3);
+assert.deepEqual([ws.x, ws.y, ws.w, ws.h], [0, 0, 3, 3]);
+assert.ok(C.inRect(ws, 0, 1) && !C.inRect(ws, 1, 1));
+assert.deepEqual(C.maskSel(Uint8Array.of(0, 1, 1, 0), 2, 2), { x: 0, y: 0, w: 2, h: 2, m: Uint8Array.of(0, 1, 1, 0) });
+const full = C.combineSel(ws, C.invertSel(ws, 3, 3), 'add', 3, 3);
+assert.deepEqual(full, { x: 0, y: 0, w: 3, h: 3 });
+assert.equal(C.combineSel(full, full, 'subtract', 3, 3), null);
+assert.deepEqual(C.combineSel(full, { x: 1, y: 1, w: 5, h: 5 }, 'intersect', 3, 3), { x: 1, y: 1, w: 2, h: 2 });
+assert.deepEqual(C.moveSel({ x: 1, y: 0, w: 2, h: 1 }, 1, 0, 3, 3), { x: 2, y: 0, w: 1, h: 1 });
+const tri = C.polygonMask([{ x: 0, y: 0 }, { x: 4, y: 0 }, { x: 0, y: 4 }], 5, 5);
+assert.equal(tri[0] + tri[4] + tri[20], 3);
+assert.equal(tri[24], 0);
+// fill with tolerance, global
+const tf = Uint32Array.of(C.rgba(10, 10, 10), C.rgba(14, 10, 10), 0, C.rgba(12, 12, 12));
+C.fill(tf, 2, 2, 0, 0, red, null, 5);
+assert.deepEqual([...tf], [red, red, 0, red]);
+const gf = Uint32Array.of(blue, 0, 0, blue);
+C.fill(gf, 2, 2, 0, 0, red, null, 0, false);
+assert.deepEqual([...gf], [red, 0, 0, red]);
+
+// masked move only moves the masked pixels
+const mm = Uint32Array.of(red, blue, 0, 0);
+C.shift(mm.slice(), 2, 2, { x: 0, y: 0, w: 2, h: 1, m: Uint8Array.of(1, 0) }, 0, 1, mm);
+assert.deepEqual([...mm], [0, blue, red, 0]);
+
+// selection flip / rotate / copy
+const fs = Uint32Array.of(red, blue, 0, 0, 0, 0); // 3x2
+assert.deepEqual(C.flipSel(fs, 3, 2, { x: 0, y: 0, w: 2, h: 1 }, 'h'), { x: 0, y: 0, w: 2, h: 1 });
+assert.deepEqual([...fs], [blue, red, 0, 0, 0, 0]);
+const rs = Uint32Array.of(0, 0, 0, red, blue, grey, 0, 0, 0); // 3x3, turn the middle row upright around its centre
+assert.deepEqual(C.rotateSel(rs, 3, 3, { x: 0, y: 1, w: 3, h: 1 }, true), { x: 1, y: 0, w: 1, h: 3 });
+assert.deepEqual([...rs], [0, red, 0, 0, blue, 0, 0, grey, 0]);
+assert.deepEqual([...C.copySel(wpx, 3, 3, ws).px].filter(v => v).length, 6);
+
+// pixel-level effects
+const ol = new Uint32Array(9); ol[4] = red;
+C.outline(ol, 3, 3, null, blue);
+assert.deepEqual([...ol], [0, blue, 0, blue, red, blue, 0, blue, 0]);
+const inv = Uint32Array.of(C.rgba(255, 0, 0, 200), 0);
+C.invertColors(inv, 2, 1, null);
+assert.deepEqual([...inv], [C.rgba(0, 255, 255, 200), 0]);
+const q = Uint32Array.of(C.rgba(250, 10, 10), C.rgba(5, 5, 30));
+C.quantize(q, 2, 1, null, ['#ff0000', '#000000']);
+assert.deepEqual([...q], [red, C.rgba(0, 0, 0)]);
+const rc = Uint32Array.of(red, blue);
+C.replaceColor(rc, 2, 1, null, red, blue);
+assert.deepEqual([...rc], [blue, blue]);
+const hs = Uint32Array.of(red);
+C.adjustHsv(hs, 1, 1, null, 120, 0, 0);
+assert.equal(hs[0], C.rgba(0, 255, 0));
+C.adjustHsv(hs, 1, 1, null, 0, -100, 0);
+assert.equal(hs[0], C.rgba(255, 255, 255));
+
+// gradients: dithered ends are pure, smooth middle is in between
+const gc = new Uint32Array(8);
+C.gradient(gc, new Uint32Array(8), 8, 1, 0, 0, 7, 0, red, blue);
+assert.equal(gc[0], red); assert.equal(gc[7], blue);
+C.gradient(gc, new Uint32Array(8), 8, 1, 0, 0, 7, 0, C.rgba(0, 0, 0), C.rgba(255, 255, 255), { dither: false });
+assert.ok((gc[3] & 255) > 50 && (gc[3] & 255) < 200);
+
+// round brush, wrap, pixel-perfect undab
+const rb = new C.Stroke(new Uint32Array(25), 5, 5);
+rb.dab(2, 2, 3, red, false, { round: true });
+assert.equal(rb.cel.filter(v => v).length, 5); // a plus
+const wr = new C.Stroke(new Uint32Array(9), 3, 3);
+wr.dab(0, 0, 2, red, false, { wrap: true });
+assert.equal(wr.cel[8], red);
+wr.undab(0, 0);
+assert.equal(wr.cel[0], 0);
+const ink = new C.Stroke(new Uint32Array(16), 4, 4);
+ink.dab(2, 2, 4, red, false, { ink: (x, y) => C.dithered(x, y, 8) ? red : null });
+assert.equal(ink.cel.filter(v => v).length, 8);
+
+// palettes
+assert.ok(Object.values(C.PALETTES).every(p => p.length >= 2 && p.every(h => /^#[0-9a-f]{6}$/.test(h))));
+assert.deepEqual(C.parsePalette('GIMP Palette\nName: x\n#\n255   0   0\tred\n  0 0 255 blue\n'), ['#ff0000', '#0000ff']);
+assert.deepEqual(C.parsePalette('JASC-PAL\n0100\n2\n255 0 0\n0 255 0\n'), ['#ff0000', '#00ff00']);
+assert.deepEqual(C.parsePalette('ff0000\n00FF00\n'), ['#ff0000', '#00ff00']);
+assert.deepEqual(C.parsePalette(C.toGpl('t', ['#12abef', '#000000'])), ['#12abef', '#000000']);
+assert.throws(() => C.parsePalette('nothing here'), /no colors/);
+assert.deepEqual(C.extractPalette([Uint32Array.of(red, red, blue, 0)]), ['#ff0000', '#0000ff']);
+assert.equal(C.extractPalette([Uint32Array.from({ length: 300 }, (_, i) => C.rgba(i % 256, i >> 1 & 255, 7))], 16).length, 16);
+assert.deepEqual(C.ramp(C.rgba(0, 0, 0), C.rgba(255, 255, 255), 3), [C.rgba(0, 0, 0), C.rgba(128, 128, 128), C.rgba(255, 255, 255)]);
+const sr = C.shadeRamp(C.rgba(200, 60, 60), 5);
+assert.equal(sr.length, 5);
+assert.ok(sr.every((c, i) => !i || C.luma(c) > C.luma(sr[i - 1])));
+assert.deepEqual(C.sortPalette(['#ffffff', '#000000', '#808080'], 'light'), ['#000000', '#808080', '#ffffff']);
+
+// spritesheet grid
+const gd = C.newDoc(1, 1);
+gd.frames[0][0][0] = red;
+C.addFrame(gd, 1); C.addFrame(gd, 2, 0);
+const g2 = C.sheet(gd, 2);
+assert.deepEqual([g2.w, g2.h, ...g2.px], [2, 2, red, 0, red, 0]);
+assert.deepEqual([...C.scalePx(Uint32Array.of(red, blue), 2, 1, 2)], [red, red, blue, blue, red, red, blue, blue]);
+
+// gif: well-formed container
+const gif = C.encodeGif([Uint32Array.of(red, blue, 0, red), Uint32Array.of(0, 0, blue, blue)], 2, 2, 100);
+assert.equal(String.fromCharCode(...gif.subarray(0, 6)), 'GIF89a');
+assert.equal(gif.at(-1), 0x3b);
+if (process.env.GIF_OUT) (await import('node:fs')).writeFileSync(process.env.GIF_OUT, C.encodeGif(
+  Array.from({ length: 3 }, (_, f) => Uint32Array.from({ length: 64 * 48 }, (_, i) => (i + f * 7) % 5 ? C.rgba((i * 7) & 255, (i >> 3) & 255, f * 80) : 0)), 64, 48, 120));
+
+// old projects (no opacity/blend/lock) load with defaults
+const old = C.fromJSON(JSON.stringify({ w: 1, h: 1, layers: [{ name: 'a', visible: true }], frames: [['AAAAAA==']] }));
+assert.deepEqual(old.layers[0], { name: 'a', visible: true, locked: false, opacity: 255, blend: 'normal' });
+
 console.log('ok');

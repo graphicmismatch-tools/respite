@@ -59,7 +59,7 @@
   #zoombar { position: absolute; top: 10px; left: 50%; transform: translateX(-50%) rotate(1deg); display: flex; gap: 6px; align-items: center;
     padding: 6px 10px; background: var(--panel); border: 3px solid var(--ink); border-radius: 999px; box-shadow: 4px 4px 0 var(--ink); --c: var(--violet); }
   #zoombar button { min-width: 34px; height: 32px; padding: 0 6px; border-radius: 999px; }
-  #zoom { width: 110px; flex: none; }
+  #zoom { width: 90px; flex: none; }
   #zoomOut { font-family: var(--pixel); width: 58px; text-align: right; }
 
   .panel { position: absolute; pointer-events: auto; display: flex; flex-direction: column; max-width: 100%; max-height: 100%; min-width: 150px;
@@ -83,9 +83,8 @@
   #p-tools { --c: var(--pink); } #p-brush { --c: var(--lime); } #p-color { --c: var(--cyan); }
   #p-layers { --c: var(--yellow); } #p-frames { --c: var(--orange); }
 
-  #tools { display: grid; grid-template-columns: repeat(auto-fill, minmax(46px, 1fr)); gap: 8px; }
-  #tools button { height: 46px; }
-  #selActions button { flex: 1; height: 34px; font: 700 12px var(--pixel); }
+  #tools { display: grid; grid-template-columns: repeat(auto-fill, minmax(40px, 1fr)); gap: 7px; }
+  #tools button { height: 38px; min-width: 0; padding: 0; }
 
   #layers { display: grid; gap: 8px; }
   .layer { display: flex; align-items: center; gap: 6px; padding: 4px 4px 4px 10px; border: 2px solid var(--ink); border-radius: 8px; background: var(--well); cursor: pointer; }
@@ -178,24 +177,83 @@
     .logo { font-size: 20px; }
     footer .wide, .fpsLabel { display: none; }
   }
+  /* tools & options */
+  .qrow { display: grid; grid-template-columns: repeat(auto-fill, minmax(34px, 1fr)); gap: 6px; }
+  .qrow button { min-width: 0; height: 32px; padding: 0; font: 700 11px var(--pixel); box-shadow: 2px 2px 0 var(--ink); }
+  .opts { display: grid; gap: 10px; }
+  .opts [hidden] { display: none !important; }
+  .out { font-family: var(--pixel); font-size: 12px; min-width: 3ch; text-align: right; }
+  #ditherSw { width: 36px; height: 36px; flex: none; border: 2px solid var(--ink); border-radius: 6px; image-rendering: pixelated; }
+  .sub { font: 700 11px var(--pixel); color: var(--muted); text-transform: uppercase; letter-spacing: .5px; }
+  /* layer props + badges */
+  .layer .badge { font: 10px var(--pixel); opacity: .75; white-space: nowrap; }
+  .layer.locked .name { font-style: italic; opacity: .7; }
+  #layerProps { display: grid; grid-template-columns: auto 1fr auto; gap: 6px 8px; align-items: center; font-size: 13px; }
+  #layerProps select { grid-column: 2 / 4; height: 32px; }
+  /* palette tools */
+  .palHead { display: flex; gap: 6px; align-items: center; }
+  .palHead .sub { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .palHead button { height: 30px; min-width: 30px; padding: 0 8px; box-shadow: 2px 2px 0 var(--ink); }
+  #recent { display: flex; gap: 4px; min-height: 18px; flex-wrap: wrap; }
+  #recent button { min-width: 0; width: 20px; height: 18px; padding: 0; border-radius: 4px; box-shadow: 1px 1px 0 var(--ink); border-width: 2px; }
+  #recent:empty::before { content: 'recent colors show up here'; font-size: 11px; color: var(--muted); }
+  /* preview */
+  #p-preview { --c: var(--violet); }
+  #p-preview .pb { display: flex; flex-direction: column; }
+  #pv { flex: 1; min-height: 80px; width: 100%; image-rendering: pixelated; border: 2px solid var(--ink); border-radius: 6px; }
+  /* menu & dialogs */
+  #menu { width: min(900px, 96vw); max-height: 92dvh; }
+  #menu .body { overflow: auto; max-height: calc(92dvh - 44px); }
+  .msecs { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 14px; }
+  .msec { display: grid; gap: 7px; align-content: start; }
+  .msec h4 { font: 700 13px var(--pixel); color: var(--cyan); text-transform: uppercase; }
+  .msec button { justify-content: start; height: 36px; font-size: 14px; box-shadow: 2px 2px 0 var(--ink); }
+  .msec label { font-size: 13px; }
+  #form::backdrop { background: #0d0b1230; }
+  #form { margin: auto auto 16px; max-width: 94vw; }
+  #formBody label { justify-content: space-between; }
+  #formBody label:has(input[type=checkbox]) { justify-content: start; }
+  #formBody input[type=range] { max-width: 200px; }
+  #formBody input[type=number] { width: 90px; }
+  #formBody input[type=color] { width: 60px; height: 34px; padding: 0; border: 2px solid var(--ink); border-radius: 6px; background: none; }
+  #palettes { width: min(640px, 96vw); max-height: 92dvh; }
+  #palettes .body { overflow: auto; max-height: calc(92dvh - 44px); }
+  #presetList { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 8px; }
+  .preset { display: grid; gap: 4px; height: auto; padding: 6px; border: 2px solid var(--ink); border-radius: 8px; background: var(--well); color: var(--text);
+    box-shadow: 2px 2px 0 var(--ink); text-align: left; place-items: stretch; }
+  .preset b { font: 700 12px var(--pixel); display: flex; justify-content: space-between; }
+  .strip { display: flex; height: 16px; border: 2px solid var(--ink); border-radius: 4px; overflow: hidden; }
+  .strip i { flex: 1; }
+  #keys { width: min(640px, 96vw); max-height: 92dvh; }
+  #keys .body { overflow: auto; max-height: calc(92dvh - 44px); font-size: 14px; }
+  #keys table { border-collapse: collapse; width: 100%; }
+  #keys td { padding: 3px 6px; border-bottom: 1px solid #ffffff14; }
+  #keys td:first-child { font: 12px var(--pixel); color: var(--yellow); white-space: nowrap; }
+  #toast { position: fixed; left: 50%; bottom: 46px; transform: translate(-50%, 20px); opacity: 0; pointer-events: none; z-index: 2000;
+    padding: 8px 14px; background: var(--cream); color: var(--ink); border: 3px solid var(--ink); border-radius: 10px; box-shadow: 4px 4px 0 var(--ink);
+    font: 700 13px var(--pixel); transition: opacity .15s, transform .15s; }
+  #toast.show { opacity: 1; transform: translate(-50%, 0) rotate(-1deg); }
+  #zoombar .sep { width: 2px; height: 24px; background: var(--ink); opacity: .5; }
+  @media (max-width: 759px) { #zoom { display: none; } #zoombar { gap: 4px; padding: 5px 7px; } #zoombar button { min-width: 30px; } }
 </style>
 </head>
 <body>
 <header>
   <div class="logo"><b>R</b><b>E</b><b>S</b><b>P</b><b>I</b><b>T</b><b>E</b></div>
   <button id="homeBtn" title="Projects"><svg class="i"><use href="icons.svg#home"/></svg></button>
-  <button id="menuBtn" title="File"><svg class="i"><use href="icons.svg#file"/></svg></button>
+  <button id="menuBtn" title="Menu: file, edit, sprite, effects"><svg class="i"><use href="icons.svg#menu"/></svg></button>
   <span id="projName" title="Rename project"></span>
   <div id="toggles">
     <button data-toggle="tools" style="--c: var(--pink)" title="Tools panel"><svg class="i"><use href="icons.svg#tools"/></svg></button>
-    <button data-toggle="brush" style="--c: var(--lime)" title="Brush panel"><svg class="i"><use href="icons.svg#brush"/></svg></button>
+    <button data-toggle="brush" style="--c: var(--lime)" title="Tool options panel"><svg class="i"><use href="icons.svg#brush"/></svg></button>
     <button data-toggle="color" style="--c: var(--cyan)" title="Color panel"><svg class="i"><use href="icons.svg#logo"/></svg></button>
     <button data-toggle="layers" style="--c: var(--yellow)" title="Layers panel"><svg class="i"><use href="icons.svg#layers"/></svg></button>
     <button data-toggle="frames" style="--c: var(--orange)" title="Timeline panel"><svg class="i"><use href="icons.svg#timeline"/></svg></button>
+    <button data-toggle="preview" style="--c: var(--violet)" title="Preview panel"><svg class="i"><use href="icons.svg#preview"/></svg></button>
   </div>
   <span class="grow"></span>
-  <button id="undo" title="Undo (Ctrl+Z, two-finger tap)"><svg class="i"><use href="icons.svg#undo"/></svg></button>
-  <button id="redo" title="Redo (Ctrl+Y, three-finger tap)"><svg class="i"><use href="icons.svg#redo"/></svg></button>
+  <button data-do="undo" title="Undo (Ctrl+Z, two-finger tap)"><svg class="i"><use href="icons.svg#undo"/></svg></button>
+  <button data-do="redo" title="Redo (Ctrl+Y, three-finger tap)"><svg class="i"><use href="icons.svg#redo"/></svg></button>
   <button id="play" style="--c: var(--lime)" title="Play (Enter)"><svg class="i"><use href="icons.svg#play"/></svg></button>
   <label><span class="fpsLabel hint">FPS</span><input type="range" id="fps" min="1" max="60"><span id="fpsOut"></span></label>
 </header>
@@ -204,12 +262,16 @@
   <div id="stage">
     <canvas id="view"></canvas>
     <div id="zoombar">
-      <button id="zoomMinus" title="Zoom out"><svg class="i"><use href="icons.svg#zoom-out"/></svg></button>
+      <button id="zoomMinus" title="Zoom out (-)"><svg class="i"><use href="icons.svg#zoom-out"/></svg></button>
       <input type="range" id="zoom" min="1" max="64">
       <span id="zoomOut"></span>
-      <button id="zoomPlus" title="Zoom in"><svg class="i"><use href="icons.svg#zoom-in"/></svg></button>
+      <button id="zoomPlus" title="Zoom in (+)"><svg class="i"><use href="icons.svg#zoom-in"/></svg></button>
       <button id="fit" title="Fit (0)"><svg class="i"><use href="icons.svg#fit"/></svg></button>
-      <button id="grid" class="on" title="Pixel grid"><svg class="i"><use href="icons.svg#grid"/></svg></button>
+      <span class="sep"></span>
+      <button data-flag="grid" title="Pixel grid (Shift+G)"><svg class="i"><use href="icons.svg#grid"/></svg></button>
+      <button data-flag="tile" title="Tile mode: draw seamless textures (T)"><svg class="i"><use href="icons.svg#tile"/></svg></button>
+      <button data-flag="mirrorX" title="Mirror left/right"><svg class="i"><use href="icons.svg#mirror-x"/></svg></button>
+      <button data-flag="mirrorY" title="Mirror top/bottom"><svg class="i"><use href="icons.svg#mirror-y"/></svg></button>
     </div>
   </div>
 
@@ -217,40 +279,53 @@
     <div class="panel" id="p-tools">
       <div class="ph"><span>Tools</span><button class="min" title="Collapse"><svg class="i"><use href="icons.svg#min"/></svg></button><button class="close" title="Close"><svg class="i"><use href="icons.svg#close"/></svg></button></div>
       <div class="pb">
-        <div id="tools">
-          <button data-tool="pencil" title="Pencil (B)"><svg class="i"><use href="icons.svg#pencil"/></svg></button>
-          <button data-tool="eraser" title="Eraser (E)"><svg class="i"><use href="icons.svg#eraser"/></svg></button>
-          <button data-tool="fill" title="Fill (G)"><svg class="i"><use href="icons.svg#fill"/></svg></button>
-          <button data-tool="picker" title="Eyedropper (I)"><svg class="i"><use href="icons.svg#picker"/></svg></button>
-          <button data-tool="line" title="Line (L)"><svg class="i"><use href="icons.svg#line"/></svg></button>
-          <button data-tool="rect" title="Rectangle (U)"><svg class="i"><use href="icons.svg#rect"/></svg></button>
-          <button data-tool="hand" title="Pan (H)"><svg class="i"><use href="icons.svg#hand"/></svg></button>
-          <button data-tool="select" title="Select (M)"><svg class="i"><use href="icons.svg#select"/></svg></button>
-          <button data-tool="move" title="Move selection or layer (V)"><svg class="i"><use href="icons.svg#move"/></svg></button>
-        </div>
-        <div class="row" id="selActions">
-          <button id="selAll" title="Select all (Ctrl+A)">All</button>
-          <button id="selNone" title="Deselect (Esc)">None</button>
-          <button id="selClear" title="Clear selected pixels (Del)">Clear</button>
+        <div id="tools"></div>
+        <div class="qrow">
+          <button data-do="selectAll" title="Select all (Ctrl+A)">All</button>
+          <button data-do="deselect" title="Deselect (Esc)">None</button>
+          <button data-do="invertSel" title="Invert selection (Ctrl+Shift+I)">Inv</button>
+          <button data-do="clear" title="Clear selected pixels (Del)">Clr</button>
+          <button data-do="cut" title="Cut (Ctrl+X)"><svg class="i"><use href="icons.svg#cut"/></svg></button>
+          <button data-do="copy" title="Copy (Ctrl+C)"><svg class="i"><use href="icons.svg#copy"/></svg></button>
+          <button data-do="paste" title="Paste as new layer (Ctrl+V)"><svg class="i"><use href="icons.svg#paste"/></svg></button>
+          <button data-do="flipH" title="Flip horizontally (Shift+H)"><svg class="i"><use href="icons.svg#flip-h"/></svg></button>
+          <button data-do="flipV" title="Flip vertically (Shift+V)"><svg class="i"><use href="icons.svg#flip-v"/></svg></button>
+          <button data-do="rotCW" title="Rotate 90° (R)"><svg class="i"><use href="icons.svg#rot-cw"/></svg></button>
         </div>
       </div>
       <div class="grip"></div>
     </div>
 
     <div class="panel" id="p-brush">
-      <div class="ph"><span>Brush</span><button class="min" title="Collapse"><svg class="i"><use href="icons.svg#min"/></svg></button><button class="close" title="Close"><svg class="i"><use href="icons.svg#close"/></svg></button></div>
-      <div class="pb">
-        <label>Size <input type="range" id="size" min="1" max="16" value="1"> <span id="sizeOut">1</span></label>
-        <label>Pen pressure
-          <select id="dyn">
-            <option value="off">Off</option>
-            <option value="size" selected>Size</option>
-            <option value="alpha">Opacity</option>
-            <option value="size+alpha">Size + opacity</option>
-          </select>
-        </label>
-        <label>Curve <input type="range" id="gamma" min="0.3" max="3" step="0.1" value="1"> <span id="gammaOut">1</span></label>
-        <label><input type="checkbox" id="fingers" checked> Fingers draw</label>
+      <div class="ph"><span>Options</span><button class="min" title="Collapse"><svg class="i"><use href="icons.svg#min"/></svg></button><button class="close" title="Close"><svg class="i"><use href="icons.svg#close"/></svg></button></div>
+      <div class="pb opts">
+        <div class="sub" id="toolName"></div>
+        <label data-for="pencil eraser line rect ellipse dither shade spray">Size <input type="range" data-opt="size" min="1" max="32"> <span class="out" data-out="size"></span></label>
+        <label data-for="pencil eraser line rect ellipse dither shade">Shape
+          <select data-opt="shape"><option value="square">Square</option><option value="round">Round</option></select></label>
+        <label data-for="pencil eraser shade"><input type="checkbox" data-opt="pp"> Pixel perfect (no doubled corners)</label>
+        <label data-for="rect ellipse"><input type="checkbox" data-opt="filled"> Filled shape</label>
+        <div class="hint" data-for="line rect ellipse">Hold Shift for 45° lines and perfect squares &amp; circles.</div>
+        <label data-for="fill wand"><input type="checkbox" data-opt="contiguous"> Contiguous</label>
+        <label data-for="fill wand">Tolerance <input type="range" data-opt="tol" min="0" max="255"> <span class="out" data-out="tol"></span></label>
+        <label data-for="dither gradient">Pattern <input type="range" data-opt="dither" min="1" max="15"> <canvas id="ditherSw" width="8" height="8"></canvas></label>
+        <label data-for="dither"><input type="checkbox" data-opt="ditherBg"> Fill the gaps with BG color</label>
+        <label data-for="gradient">Style
+          <select data-opt="gradType"><option value="dither">Dithered</option><option value="smooth">Smooth</option></select></label>
+        <label data-for="gradient"><input type="checkbox" data-opt="radial"> Radial</label>
+        <div class="hint" data-for="gradient">Drag from FG to BG color. Fills the selection, or everything.</div>
+        <label data-for="spray">Density <input type="range" data-opt="density" min="1" max="30"> <span class="out" data-out="density"></span></label>
+        <label data-for="shade">Direction
+          <select data-opt="shadeDir"><option value="1">Lighter → next swatch</option><option value="-1">Darker ← previous swatch</option></select></label>
+        <div class="hint" data-for="shade">Steps pixels along your palette. Lay ramps out dark to light.</div>
+        <label data-for="select lasso wand">Mode
+          <select data-opt="selMode"><option value="replace">Replace</option><option value="add">Add (Shift)</option><option value="subtract">Subtract (Alt)</option><option value="intersect">Intersect</option></select></label>
+        <div class="hint" data-for="move">Drags the selection, or the whole layer. Arrow keys nudge.</div>
+        <div class="sub" data-for="pencil eraser spray dither">Pen</div>
+        <label data-for="pencil eraser spray dither">Pressure
+          <select data-opt="dyn"><option value="off">Off</option><option value="size">Size</option><option value="alpha">Opacity</option><option value="size+alpha">Size + opacity</option></select></label>
+        <label data-for="pencil eraser spray dither">Curve <input type="range" data-opt="gamma" min="0.3" max="3" step="0.1"> <span class="out" data-out="gamma"></span></label>
+        <label><input type="checkbox" data-opt="fingers"> Fingers draw</label>
         <div class="hint">Turn off to make fingers only pan &amp; zoom.</div>
       </div>
       <div class="grip"></div>
@@ -271,7 +346,10 @@
         <canvas id="alphaStrip"></canvas>
         <div class="tabs"><button data-mode="rgb" class="on">RGB</button><button data-mode="hsv">HSV</button></div>
         <div id="sliders"></div>
+        <div class="palHead"><span class="sub" id="palName">Palette</span>
+          <button data-do="palettes" title="Palette library &amp; tools"><svg class="i"><use href="icons.svg#swatch"/></svg></button></div>
         <div id="palette"></div>
+        <div id="recent"></div>
         <div class="hint">Long-press a swatch to remove it.</div>
       </div>
       <div class="grip"></div>
@@ -280,12 +358,18 @@
     <div class="panel" id="p-layers">
       <div class="ph"><span>Layers</span><button class="min" title="Collapse"><svg class="i"><use href="icons.svg#min"/></svg></button><button class="close" title="Close"><svg class="i"><use href="icons.svg#close"/></svg></button></div>
       <div class="pb">
-        <div class="row">
-          <button id="addLayer" title="New layer"><svg class="i"><use href="icons.svg#plus"/></svg></button>
-          <button id="delLayer" title="Delete layer"><svg class="i"><use href="icons.svg#trash"/></svg></button>
-          <button id="layerUp" title="Move layer up"><svg class="i"><use href="icons.svg#up"/></svg></button>
-          <button id="layerDown" title="Move layer down"><svg class="i"><use href="icons.svg#down"/></svg></button>
-          <button id="renameLayer" title="Rename layer"><svg class="i"><use href="icons.svg#rename"/></svg></button>
+        <div class="qrow">
+          <button data-do="addLayer" title="New layer"><svg class="i"><use href="icons.svg#plus"/></svg></button>
+          <button data-do="dupLayer" title="Duplicate layer"><svg class="i"><use href="icons.svg#copy"/></svg></button>
+          <button data-do="delLayer" title="Delete layer"><svg class="i"><use href="icons.svg#trash"/></svg></button>
+          <button data-do="layerUp" title="Move layer up"><svg class="i"><use href="icons.svg#up"/></svg></button>
+          <button data-do="layerDown" title="Move layer down"><svg class="i"><use href="icons.svg#down"/></svg></button>
+          <button data-do="mergeDown" title="Merge down"><svg class="i"><use href="icons.svg#merge"/></svg></button>
+          <button data-do="renameLayer" title="Rename layer"><svg class="i"><use href="icons.svg#rename"/></svg></button>
+        </div>
+        <div id="layerProps">
+          <span>Opacity</span><input type="range" id="layerOpacity" min="0" max="255"><span class="out" id="layerOpacityOut"></span>
+          <span>Blend</span><select id="layerBlend"></select>
         </div>
         <div id="layers"></div>
       </div>
@@ -296,14 +380,25 @@
       <div class="ph"><span>Timeline</span><button class="min" title="Collapse"><svg class="i"><use href="icons.svg#min"/></svg></button><button class="close" title="Close"><svg class="i"><use href="icons.svg#close"/></svg></button></div>
       <div class="pb">
         <div class="row">
-          <button id="addFrame" title="New frame"><svg class="i"><use href="icons.svg#plus"/></svg></button>
-          <button id="dupFrame" title="Duplicate frame"><svg class="i"><use href="icons.svg#copy"/></svg></button>
-          <button id="frameLeft" title="Move frame left"><svg class="i"><use href="icons.svg#left"/></svg></button>
-          <button id="frameRight" title="Move frame right"><svg class="i"><use href="icons.svg#right"/></svg></button>
-          <button id="delFrame" title="Delete frame"><svg class="i"><use href="icons.svg#trash"/></svg></button>
-          <label><input type="checkbox" id="onion"> Onion skin</label>
+          <button data-do="addFrame" title="New frame"><svg class="i"><use href="icons.svg#plus"/></svg></button>
+          <button data-do="dupFrame" title="Duplicate frame"><svg class="i"><use href="icons.svg#copy"/></svg></button>
+          <button data-do="frameLeft" title="Move frame left"><svg class="i"><use href="icons.svg#left"/></svg></button>
+          <button data-do="frameRight" title="Move frame right"><svg class="i"><use href="icons.svg#right"/></svg></button>
+          <button data-do="delFrame" title="Delete frame"><svg class="i"><use href="icons.svg#trash"/></svg></button>
+          <label><input type="checkbox" data-opt="onion"> Onion</label>
+          <input type="range" data-opt="onionN" min="1" max="4" style="max-width: 70px" title="Onion skin frames"><span class="out" data-out="onionN"></span>
+          <select data-opt="loop" title="Playback"><option value="loop">Loop</option><option value="pingpong">Ping-pong</option></select>
         </div>
         <div id="frames"></div>
+      </div>
+      <div class="grip"></div>
+    </div>
+
+    <div class="panel" id="p-preview">
+      <div class="ph"><span>Preview</span><button class="min" title="Collapse"><svg class="i"><use href="icons.svg#min"/></svg></button><button class="close" title="Close"><svg class="i"><use href="icons.svg#close"/></svg></button></div>
+      <div class="pb">
+        <canvas id="pv"></canvas>
+        <label><input type="checkbox" data-opt="previewTile"> Show tiled 3×3</label>
       </div>
       <div class="grip"></div>
     </div>
@@ -311,19 +406,61 @@
 </div>
 
 <footer>
-  <span id="stTool"></span><span id="stColor"></span><span id="stBrush" class="wide"></span><span id="stLayer" class="wide"></span>
+  <span id="stTool"></span><span id="stColor"></span><span id="stBrush" class="wide"></span><span id="stLayer" class="wide"></span><span id="stSel" class="wide"></span>
   <span class="grow"></span>
   <span id="stFrame"></span><span id="stSize"></span><span id="stPos"></span>
 </footer>
 
 <dialog id="menu">
-  <h3>File</h3>
-  <div class="body menu">
-    <button id="save"><svg class="i"><use href="icons.svg#save"/></svg>Save project file</button>
-    <button id="exportPng"><svg class="i"><use href="icons.svg#export"/></svg>Export frame PNG</button>
-    <button id="exportSheet"><svg class="i"><use href="icons.svg#sheet"/></svg>Export spritesheet PNG</button>
-    <button id="resetLayout"><svg class="i"><use href="icons.svg#reset"/></svg>Reset panel layout</button>
-    <button id="closeMenu" style="background: var(--well); color: var(--text)">Close</button>
+  <h3>Menu</h3>
+  <div class="body">
+    <div class="msecs">
+      <div class="msec"><h4>File</h4>
+        <button data-do="save"><svg class="i"><use href="icons.svg#save"/></svg>Save project file</button>
+        <button data-do="exportPng"><svg class="i"><use href="icons.svg#export"/></svg>Export frame PNG</button>
+        <button data-do="exportFrames"><svg class="i"><use href="icons.svg#images"/></svg>Export all frames</button>
+        <button data-do="exportSheet"><svg class="i"><use href="icons.svg#sheet"/></svg>Export spritesheet</button>
+        <button data-do="exportGif"><svg class="i"><use href="icons.svg#gif"/></svg>Export animated GIF</button>
+        <button data-do="importLayer"><svg class="i"><use href="icons.svg#image"/></svg>Import image as layer</button>
+      </div>
+      <div class="msec"><h4>Edit</h4>
+        <button data-do="cut"><svg class="i"><use href="icons.svg#cut"/></svg>Cut</button>
+        <button data-do="copy"><svg class="i"><use href="icons.svg#copy"/></svg>Copy</button>
+        <button data-do="paste"><svg class="i"><use href="icons.svg#paste"/></svg>Paste as new layer</button>
+        <button data-do="fillSel"><svg class="i"><use href="icons.svg#fill"/></svg>Fill with FG color</button>
+        <button data-do="invertSel"><svg class="i"><use href="icons.svg#select"/></svg>Invert selection</button>
+        <button data-do="flipH"><svg class="i"><use href="icons.svg#flip-h"/></svg>Flip horizontal</button>
+        <button data-do="flipV"><svg class="i"><use href="icons.svg#flip-v"/></svg>Flip vertical</button>
+        <button data-do="rotCW"><svg class="i"><use href="icons.svg#rot-cw"/></svg>Rotate 90° CW</button>
+        <button data-do="rotCCW"><svg class="i"><use href="icons.svg#rot-ccw"/></svg>Rotate 90° CCW</button>
+      </div>
+      <div class="msec"><h4>Sprite</h4>
+        <button data-do="canvasSize"><svg class="i"><use href="icons.svg#resize"/></svg>Canvas size…</button>
+        <button data-do="scaleSprite"><svg class="i"><use href="icons.svg#fit"/></svg>Scale sprite…</button>
+        <button data-do="cropSel"><svg class="i"><use href="icons.svg#crop"/></svg>Crop to selection</button>
+        <button data-do="trim"><svg class="i"><use href="icons.svg#crop"/></svg>Trim empty edges</button>
+        <button data-do="flipCanvasH"><svg class="i"><use href="icons.svg#flip-h"/></svg>Flip canvas horizontal</button>
+        <button data-do="flipCanvasV"><svg class="i"><use href="icons.svg#flip-v"/></svg>Flip canvas vertical</button>
+        <button data-do="rotCanvasCW"><svg class="i"><use href="icons.svg#rot-cw"/></svg>Rotate canvas CW</button>
+        <button data-do="rotCanvasCCW"><svg class="i"><use href="icons.svg#rot-ccw"/></svg>Rotate canvas CCW</button>
+        <button data-do="reverseFrames"><svg class="i"><use href="icons.svg#repeat"/></svg>Reverse frames</button>
+      </div>
+      <div class="msec"><h4>Effects</h4>
+        <button data-do="outline"><svg class="i"><use href="icons.svg#outline"/></svg>Outline…</button>
+        <button data-do="hsv"><svg class="i"><use href="icons.svg#effects"/></svg>Hue / sat / value…</button>
+        <button data-do="replace"><svg class="i"><use href="icons.svg#droplet"/></svg>Replace color…</button>
+        <button data-do="quantize"><svg class="i"><use href="icons.svg#palette"/></svg>Snap to palette…</button>
+        <button data-do="desaturate"><svg class="i"><use href="icons.svg#shade"/></svg>Desaturate</button>
+        <button data-do="invert"><svg class="i"><use href="icons.svg#shade"/></svg>Invert colors</button>
+      </div>
+      <div class="msec"><h4>View</h4>
+        <label>Tile grid <select data-opt="tileGrid"><option value="0">Off</option><option value="4">4 px</option><option value="8">8 px</option><option value="16">16 px</option><option value="32">32 px</option></select></label>
+        <label><input type="checkbox" data-opt="onionTint"> Tint onion skins</label>
+        <button data-do="keys"><svg class="i"><use href="icons.svg#gear"/></svg>Shortcuts &amp; gestures</button>
+        <button data-do="resetLayout"><svg class="i"><use href="icons.svg#reset"/></svg>Reset panel layout</button>
+      </div>
+    </div>
+    <button data-do="closeMenu" style="background: var(--well); color: var(--text)">Close</button>
   </div>
 </dialog>
 <dialog id="ask">
@@ -338,6 +475,46 @@
     </div>
   </form>
 </dialog>
+<dialog id="form">
+  <form method="dialog">
+    <h3 id="formTitle"></h3>
+    <div class="body">
+      <div id="formBody" class="opts"></div>
+      <div class="row" style="justify-content: end">
+        <button value="ok" style="background: var(--lime)">OK</button>
+        <button value="cancel" style="background: var(--well); color: var(--text)">Cancel</button>
+      </div>
+    </div>
+  </form>
+</dialog>
+<dialog id="palettes">
+  <h3>Palettes</h3>
+  <div class="body">
+    <div class="sub">Tools</div>
+    <div class="row">
+      <button data-do="palImport"><svg class="i"><use href="icons.svg#import"/></svg>Import…</button>
+      <button data-do="palExportGpl"><svg class="i"><use href="icons.svg#export"/></svg>Export .gpl</button>
+      <button data-do="palExportHex"><svg class="i"><use href="icons.svg#export"/></svg>Export .hex</button>
+      <button data-do="palFromSprite"><svg class="i"><use href="icons.svg#wand"/></svg>From sprite</button>
+      <button data-do="palSortHue"><svg class="i"><use href="icons.svg#sort"/></svg>Sort by hue</button>
+      <button data-do="palSortLight"><svg class="i"><use href="icons.svg#sort"/></svg>Sort by lightness</button>
+      <button data-do="palRamp"><svg class="i"><use href="icons.svg#gradient"/></svg>Ramp FG → BG…</button>
+      <button data-do="palShades"><svg class="i"><use href="icons.svg#shade"/></svg>Shades of FG…</button>
+      <button data-do="palClear"><svg class="i"><use href="icons.svg#trash"/></svg>Clear</button>
+    </div>
+    <div class="sub">Library: tap to load</div>
+    <div id="presetList"></div>
+    <button data-do="closePalettes" style="background: var(--well); color: var(--text)">Close</button>
+  </div>
+</dialog>
+<dialog id="keys">
+  <h3>Shortcuts &amp; gestures</h3>
+  <div class="body">
+    <table id="keyTable"></table>
+    <button data-do="closeKeys" style="background: var(--well); color: var(--text)">Close</button>
+  </div>
+</dialog>
+<div id="toast"></div>
 <div id="home">
   <div class="homeIn">
     <div class="homeTop">
@@ -347,12 +524,15 @@
     <div class="card newBox">
       <h2>New sprite</h2>
       <div class="row" id="sizes">
+        <button class="sizeBtn" data-size="8">8×8</button>
         <button class="sizeBtn" data-size="16">16×16</button>
         <button class="sizeBtn" data-size="32">32×32</button>
         <button class="sizeBtn" data-size="64">64×64</button>
         <button class="sizeBtn" data-size="128">128×128</button>
+        <button class="sizeBtn" data-size="256">256×256</button>
         <button class="sizeBtn" data-size="custom">Custom…</button>
       </div>
+      <label>Palette <select data-opt="newPal" id="newPal"></select></label>
       <div class="row">
         <button id="open"><svg class="i"><use href="icons.svg#open"/></svg>Open project / PNG…</button>
         <button id="importSheet"><svg class="i"><use href="icons.svg#sheet"/></svg>Import spritesheet…</button>
