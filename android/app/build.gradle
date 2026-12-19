@@ -1,5 +1,11 @@
 apply plugin: 'com.android.application'
 
+// Release builds are stamped and signed from the outside, so CI never edits this file:
+//   ./gradlew assembleRelease -PversionName=1.2.3 -PversionCode=10203
+//   RESPITE_KEYSTORE=/path/to.jks RESPITE_KEYSTORE_PASSWORD=... RESPITE_KEY_ALIAS=... RESPITE_KEY_PASSWORD=...
+// Without a keystore the release build comes out unsigned.
+def keystore = System.getenv('RESPITE_KEYSTORE')
+
 android {
     namespace = "com.graphicmismatch.respite"
     compileSdk = rootProject.ext.compileSdkVersion
@@ -7,8 +13,8 @@ android {
         applicationId "com.graphicmismatch.respite"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 1
-        versionName "1.0"
+        versionCode((project.findProperty('versionCode') ?: '1') as Integer)
+        versionName((project.findProperty('versionName') ?: '0.0.0-dev') as String)
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -16,8 +22,19 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    signingConfigs {
+        release {
+            if (keystore) {
+                storeFile file(keystore)
+                storePassword System.getenv('RESPITE_KEYSTORE_PASSWORD')
+                keyAlias System.getenv('RESPITE_KEY_ALIAS')
+                keyPassword System.getenv('RESPITE_KEY_PASSWORD')
+            }
+        }
+    }
     buildTypes {
         release {
+            if (keystore) signingConfig signingConfigs.release
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }

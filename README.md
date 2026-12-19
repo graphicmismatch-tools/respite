@@ -30,6 +30,36 @@ JAVA_HOME=/path/to/jdk-21 npm run apk   # debug APK in android/app/build/outputs
 
 The Android build needs JDK 21 and an Android SDK (`android/local.properties` → `sdk.dir=...`).
 
+## Releases
+
+GitHub Actions builds everything:
+
+- **Every push and pull request** (`ci.yml`) runs the tests and builds a debug APK, downloadable from the run's artifacts.
+- **Every `v*` tag** (`release.yml`) builds a release APK, an AAB for the Play Store and a zip of the web version,
+  and publishes them as a GitHub release. Tags with a suffix (`v1.2.0-beta.1`) become pre-releases.
+
+To cut a release, bump the version and push the tag (the tag has to match `package.json`):
+
+```sh
+npm version patch          # or minor / major / prerelease; commits and tags vX.Y.Z
+git push --follow-tags
+```
+
+The Android `versionCode` comes from the tag: `major * 10000 + minor * 100 + patch`.
+
+Signing uses four repository secrets (Settings → Secrets and variables → Actions):
+
+| Secret | Value |
+| --- | --- |
+| `ANDROID_KEYSTORE_BASE64` | your keystore, `base64 -w0 release.jks` |
+| `ANDROID_KEYSTORE_PASSWORD` | keystore password |
+| `ANDROID_KEY_ALIAS` | key alias |
+| `ANDROID_KEY_PASSWORD` | key password |
+
+Make a keystore once with `keytool -genkeypair -v -keystore release.jks -keyalg RSA -keysize 4096 -validity 10000 -alias respite`
+and keep it safe: Android only accepts updates signed with the same key. Without the secrets, releases still
+publish, with a debug-signed APK that's fine for sideloading.
+
 ## License
 
 MIT © graphicmismatch. Bundled icons and fonts are credited in [NOTICE](NOTICE).
