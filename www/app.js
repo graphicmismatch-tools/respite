@@ -1,4 +1,5 @@
 import * as C from './core.js';
+import { EFFECTS, curveTable } from './effects.js';
 
 const $ = s => document.querySelector(s);
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
@@ -20,12 +21,17 @@ let color = C.rgba(0, 0, 0), bg = C.rgba(255, 255, 255), editing = 'fg', hsv = {
 
 // Tool options and view settings, remembered between sessions. Inputs bind to these with data-opt / data-flag.
 const opt = {
-  size: 1, shape: 'square', pp: true, filled: false, contiguous: true, tol: 0, dither: 8, ditherBg: false, gradType: 'dither', radial: false,
+  size: 1, shape: 'square', pp: true, fillMode: 'outline', shapeName: 'Star, 5 points', keepAspect: false, contiguous: true, tol: 0, dither: 8, ditherBg: false, gradType: 'dither', gradShape: 'linear',
   density: 8, shadeDir: '1', selMode: 'replace', dyn: 'size', gamma: 1, fingers: true,
   grid: true, tileGrid: 0, tile: false, mirrorX: false, mirrorY: false, onion: false, onionN: 1, onionTint: true, loop: 'loop',
-  previewTile: false, newPal: 'PICO-8', recent: [],
+  previewTile: false, newPal: 'PICO-8', recent: [], rulers: false,
+  preset: 'Default', layouts: {}, snap: true, layLock: false, uiScale: 100, panelOpacity: 100, dock: 45,
+  dockOrder: ['tools', 'brush', 'color', 'layers', 'frames', 'preview', 'history'],
 };
 try { Object.assign(opt, JSON.parse(localStorage.getItem('respite.prefs'))); } catch { /* defaults */ }
+if (opt.filled) opt.fillMode = 'fill'; // older versions stored these as checkboxes
+if (opt.radial) opt.gradShape = 'radial';
+delete opt.filled; delete opt.radial;
 const saveOpt = () => { try { localStorage.setItem('respite.prefs', JSON.stringify(opt)); } catch { /* not persisted, fine */ } };
 
 // [id, key, name]. Sized tools use the brush; the rest work on single pixels or regions.
@@ -33,9 +39,12 @@ const TOOLS = [
   ['pencil', 'B', 'Pencil'], ['eraser', 'E', 'Eraser'], ['fill', 'G', 'Fill bucket'], ['gradient', 'N', 'Gradient'],
   ['line', 'L', 'Line'], ['rect', 'U', 'Rectangle'], ['ellipse', 'O', 'Ellipse'], ['picker', 'I', 'Eyedropper'],
   ['spray', 'A', 'Spray'], ['dither', 'D', 'Dither brush'], ['shade', 'S', 'Shade along palette'], ['move', 'V', 'Move'],
-  ['select', 'M', 'Rectangle select'], ['lasso', 'Q', 'Lasso select'], ['wand', 'W', 'Magic wand'], ['hand', 'H', 'Pan'],
+  ['select', 'M', 'Rectangle select'], ['selellipse', 'K', 'Ellipse select'], ['lasso', 'Q', 'Lasso select'], ['wand', 'W', 'Magic wand'],
+  ['movesel', 'J', 'Move selection outline'], ['curve', 'P', 'Curve'], ['shape', 'Z', 'Shapes'], ['text', 'Y', 'Text'],
+  ['clone', 'C', 'Clone stamp'], ['recolor', 'F', 'Recolor'], ['hand', 'H', 'Pan'],
 ];
-const BRUSHY = ['pencil', 'eraser', 'line', 'rect', 'ellipse', 'dither', 'shade'];
+const BRUSHY = ['pencil', 'eraser', 'line', 'curve', 'rect', 'ellipse', 'shape', 'dither', 'shade', 'clone', 'recolor'];
+const SELECTY = ['select', 'selellipse', 'lasso', 'wand'];
 
 // ---------- canvas rendering ----------
 
@@ -144,7 +153,14 @@ function render() {
   ctx.lineWidth = 1;
   if (sel) antsPath(selPath(sel), panX, panY);
   // selection being dragged out
-  if (stroke?.select === 'select' && stroke.cur) { const r = C.rectFrom(stroke.start.x, stroke.start.y, stroke.cur.x, stroke.cur.y, doc.w, doc.h); if (r) antsPath(selPath(r), panX, panY); }
+  if ((stroke?.select === 'select' || stroke?.select === 'selellipse') && stroke.cur) { const r = draggedSel(stroke); if (r) antsPath(selPath(r), panX, panY); }
+  if (tool === 'move' && sel) drawHandles();
+  if (opt.rulers) drawRulers(cw, ch);
+  if (tool === 'clone' && cloneSrc) {
+    const p = hover && cloneOff ? { x: hover.x - cloneOff.x, y: hover.y - cloneOff.y } : cloneSrc, x = panX + (p.x + 0.5) * zoom, y = panY + (p.y + 0.5) * zoom;
+    ctx.beginPath(); ctx.moveTo(x - 9, y); ctx.lineTo(x + 9, y); ctx.moveTo(x, y - 9); ctx.lineTo(x, y + 9);
+    ctx.strokeStyle = '#000'; ctx.lineWidth = 4; ctx.stroke(); ctx.strokeStyle = '#5be3f3'; ctx.lineWidth = 2; ctx.stroke(); ctx.lineWidth = 1;
+  }
   if (stroke?.select === 'lasso' && stroke.pts.length > 1) {
     ctx.beginPath();
     stroke.pts.forEach((q, i) => ctx[i ? 'lineTo' : 'moveTo'](panX + (q.x + 0.5) * zoom, panY + (q.y + 0.5) * zoom));
@@ -164,6 +180,28 @@ function render() {
   status();
 }
 
+// Pixel rulers along the top and left of the sprite, sticking to the screen edge when it's scrolled off.
+function drawRulers(cw, ch) {
+  const step = [1, 2, 4, 5, 8, 10, 16, 32, 50, 64, 100, 128, 256].find(s => s * zoom >= 34) ?? 256, T = 18, rx = Math.max(0, panX - T - 3), ry = Math.max(0, panY - T - 3);
+  ctx.save();
+  ctx.font = '10px Silkscreen, monospace'; ctx.textBaseline = 'top'; ctx.lineWidth = 1; ctx.strokeStyle = '#a99bbd';
+  for (const v of [false, true]) {
+    const n = v ? doc.h : doc.w, o = v ? panY : panX, a = Math.max(0, o), b = Math.min(v ? ch : cw, o + n * zoom);
+    if (b <= a) continue;
+    ctx.fillStyle = '#211b2c'; v ? ctx.fillRect(rx, a, T, b - a) : ctx.fillRect(a, ry, b - a, T);
+    if (hover) { const h = o + (v ? hover.y : hover.x) * zoom; if (h >= a && h < b) { ctx.fillStyle = '#ff5fa2'; v ? ctx.fillRect(rx, h, T, zoom) : ctx.fillRect(h, ry, zoom, T); } }
+    ctx.fillStyle = '#efe9f7'; ctx.beginPath();
+    for (let i = 0; i < n; i += step) {
+      const q = Math.round(o + i * zoom) + 0.5;
+      if (q < a || q > b) continue;
+      if (v) { ctx.moveTo(rx, q); ctx.lineTo(rx + T, q); ctx.save(); ctx.translate(rx + 4, q + 3); ctx.rotate(Math.PI / 2); ctx.textBaseline = 'bottom'; ctx.fillText(i, 0, 0); ctx.restore(); }
+      else { ctx.moveTo(q, ry); ctx.lineTo(q, ry + T); ctx.fillText(i, q + 3, ry + 3); }
+    }
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
 function status() {
   const a = color >>> 24, T = TOOLS.find(x => x[0] === tool);
   $('#stTool').textContent = T[2];
@@ -181,7 +219,7 @@ function status() {
 // The Preview panel: the current frame at the biggest whole-pixel scale that fits.
 function drawPreview(img) {
   const pv = $('#pv');
-  if ($('#p-preview').classList.contains('hidden') && !narrow.matches) return;
+  if (!pv.clientWidth) return; // hidden or collapsed
   const [x, w, h] = fitCanvas(pv), n = opt.previewTile ? 3 : 1;
   const s = Math.max(1, Math.floor(Math.min(w / (doc.w * n), h / (doc.h * n)))) || 1, dw = doc.w * s, dh = doc.h * s;
   const ox = Math.floor((w - dw * n) / 2), oy = Math.floor((h - dh * n) / 2);
@@ -196,11 +234,12 @@ const draw = () => { if (!queued) { queued = true; requestAnimationFrame(() => {
 // The part of the canvas not covered by floating panels, so fit() doesn't tuck the sprite under one.
 function freeRect() {
   const W = view.clientWidth, H = view.clientHeight;
-  let l = 0, t = 56, r = W, b = H; // t: room for the zoom bar
-  if (!narrow.matches) for (const p of document.querySelectorAll('.panel:not(.hidden)')) {
+  const rule = opt.rulers ? 24 : 0;
+  let l = rule, t = 56 + rule, r = W, b = H; // t: room for the zoom bar
+  if (!narrow.matches && !document.body.classList.contains('focus')) for (const p of document.querySelectorAll('.panel:not(.hidden)')) {
     const x = p.offsetLeft, y = p.offsetTop, w = p.offsetWidth, h = p.offsetHeight;
-    if (x + w / 2 < W * 0.3) l = Math.max(l, x + w);
-    else if (x + w / 2 > W * 0.7) r = Math.min(r, x);
+    if (x + w / 2 < W * 0.35) l = Math.max(l, x + w);
+    else if (x + w / 2 > W * 0.65) r = Math.min(r, x);
     else if (y + h / 2 > H / 2) b = Math.min(b, y);
   }
   return r - l < 120 || b - t < 120 ? { l: 0, t: 0, r: W, b: H } : { l, t, r, b };
@@ -246,34 +285,73 @@ function ask(label, value) {
 }
 const parseSize = v => { const m = /^\s*(\d+)\s*(?:[x× ,]\s*(\d+))?\s*$/i.exec(v || ''); return m && [+m[1], +(m[2] ?? m[1])]; };
 
-// A small settings form. fields: [{k, label, type: number|range|check|select|color, value, min, max, step, options: [[v, label]]}].
-// preview(values) runs on open and on every change. Resolves the values on OK, null on Cancel.
+// A small settings form. fields: [{k, label, type: number|range|check|select|color|text|curve, value, min, max, step, options: [[v, label]]}].
+// preview(values, changed field, set(field, value)) runs on open and on every change. Resolves the values on OK, null on Cancel.
 function form(title, fields, preview) {
   const d = $('#form'), body = $('#formBody');
   $('#formTitle').textContent = title;
   body.innerHTML = fields.map(f => {
     const a = `name="${f.k}"` + ['min', 'max', 'step'].map(x => f[x] != null ? ` ${x}="${f[x]}"` : '').join('');
+    if (f.type === 'text') return `<label>${f.label} <textarea ${a} rows="2" spellcheck="false">${esc(f.value)}</textarea></label>`;
+    if (f.type === 'curve') return `<label>${f.label} <canvas class="curve" data-curve="${f.k}"></canvas></label><div class="hint">Tap to add a point, drag to bend, drag off the edge to remove.</div>`;
     if (f.type === 'check') return `<label><input type="checkbox" ${a} ${f.value ? 'checked' : ''}> ${f.label}</label>`;
     if (f.type === 'select') return `<label>${f.label} <select ${a}>${f.options.map(([v, l]) => `<option value="${v}" ${v === f.value ? 'selected' : ''}>${l}</option>`).join('')}</select></label>`;
     if (f.type === 'range') return `<label>${f.label} <input type="range" ${a} value="${f.value}"> <span class="out" data-for-k="${f.k}">${f.value}</span></label>`;
     return `<label>${f.label} <input type="${f.type || 'number'}" ${a} value="${f.value}"></label>`;
   }).join('');
+  const curves = {}, set = (k, v) => { body.querySelector(`[name="${k}"]`).value = v; };
   const read = () => Object.fromEntries(fields.map(f => {
+    if (f.type === 'curve') return [f.k, curves[f.k].map(p => [...p])];
     const el = body.querySelector(`[name="${f.k}"]`);
-    return [f.k, f.type === 'check' ? el.checked : f.type === 'select' || f.type === 'color' ? el.value : +el.value];
+    return [f.k, f.type === 'check' ? el.checked : ['select', 'color', 'text'].includes(f.type) ? el.value : +el.value];
   }));
   d.oninput = e => {
     const out = body.querySelector(`[data-for-k="${e.target.name}"]`);
     if (out) out.textContent = e.target.value;
-    preview?.(read());
+    preview?.(read(), e.target.name, set);
   };
   d.returnValue = '';
   d.showModal();
-  preview?.(read());
+  for (const f of fields) if (f.type === 'curve') curveWidget(body.querySelector(`[data-curve="${f.k}"]`), curves[f.k] = f.value.map(p => [...p]), () => preview?.(read()));
+  if (fields[0]?.type === 'text') { const t = body.querySelector('textarea'); t.focus(); t.select(); }
+  preview?.(read(), null, set);
   return new Promise(res => { d.onclose = () => res(d.returnValue === 'ok' ? read() : null); });
 }
 
-// ---------- panels: layers, timeline, palette ----------
+// Tone curve editor. pts is edited in place: [[in, out]...] in 0..255, the first and last points can only move up and down.
+function curveWidget(cv, pts, onchange) {
+  const paint = () => {
+    const [x, w, h, d] = fitCanvas(cv), X = v => v / 255 * w, Y = v => h - v / 255 * h;
+    x.fillStyle = '#211b2c'; x.fillRect(0, 0, w, h);
+    x.strokeStyle = '#ffffff22'; x.lineWidth = d; x.beginPath();
+    for (let i = 1; i < 4; i++) { x.moveTo(w * i / 4, 0); x.lineTo(w * i / 4, h); x.moveTo(0, h * i / 4); x.lineTo(w, h * i / 4); }
+    x.stroke();
+    x.strokeStyle = '#b8f35b'; x.lineWidth = 2 * d; x.beginPath();
+    curveTable(pts).forEach((v, i) => x[i ? 'lineTo' : 'moveTo'](X(i), Y(v)));
+    x.stroke();
+    for (const [px, py] of pts) marker(x, X(px), Y(py), 10 * d, 10 * d);
+  };
+  let held = null;
+  const at = e => { const r = cv.getBoundingClientRect(); return [(e.clientX - r.left) / r.width * 255, 255 - (e.clientY - r.top) / r.height * 255]; };
+  cv.onpointerdown = e => {
+    e.preventDefault(); cv.setPointerCapture(e.pointerId);
+    const [x, y] = at(e);
+    held = pts.find(p => Math.hypot(p[0] - x, p[1] - y) < 24);
+    if (!held) { pts.push(held = [clamp(Math.round(x), 1, 254), clamp(Math.round(y), 0, 255)]); pts.sort((a, b) => a[0] - b[0]); }
+    paint(); onchange();
+  };
+  cv.onpointermove = e => {
+    if (!held) return;
+    const [x, y] = at(e), i = pts.indexOf(held), end = i === 0 || i === pts.length - 1;
+    if (!end && (x < -20 || x > 275 || y < -20 || y > 275)) { pts.splice(i, 1); held = null; }
+    else { if (!end) held[0] = clamp(Math.round(x), pts[i - 1][0] + 1, pts[i + 1][0] - 1); held[1] = clamp(Math.round(y), 0, 255); }
+    paint(); onchange();
+  };
+  cv.onpointerup = cv.onpointercancel = () => { held = null; };
+  paint();
+}
+
+// ---------- panels: layers, timeline, palette, history ----------
 
 // Top layer first. Tapping the selected layer's name (or the rename button) edits it in place.
 function renderLayers() {
@@ -304,7 +382,7 @@ function startRename(l = layer) {
     if (done) return;
     done = true;
     const v = input.value.trim();
-    if (ok && v && v !== doc.layers[l].name) structural(() => { doc.layers[l].name = v; });
+    if (ok && v && v !== doc.layers[l].name) structural(() => { doc.layers[l].name = v; }, 'Rename layer');
     else renderLayers();
   };
   input.onkeydown = e => { e.stopPropagation(); if (e.key === 'Enter') finish(true); else if (e.key === 'Escape') finish(false); };
@@ -348,20 +426,35 @@ function pushRecent(c) {
   saveOpt();
 }
 
+// Every undoable step, newest at the bottom. Tap one to go back (or forward) to it.
+function renderHistory() {
+  const box = $('#history');
+  if (!box.clientWidth) return; // not showing
+  const n = hist.undos.length, steps = [...hist.undos, ...hist.redos.toReversed()];
+  box.innerHTML = ['Start', ...steps.map(e => e.label)].map((l, i) => `<button data-i="${i}" class="${i === n ? 'on' : i > n ? 'undone' : ''}">${esc(l)}</button>`).join('');
+  const pb = box.parentElement, on = box.children[n]; // scroll only this list
+  const b = pb.getBoundingClientRect(), r = on.getBoundingClientRect();
+  if (r.top < b.top || r.bottom > b.bottom) pb.scrollTop += r.top - b.top - b.height / 2;
+}
+$('#history').addEventListener('click', e => { const i = e.target.closest('[data-i]')?.dataset.i; if (i != null) travel(+i - hist.undos.length); });
+
 function renderPanels() {
-  renderLayers(); renderFrames(); renderPalette();
+  renderLayers(); renderFrames(); renderPalette(); renderHistory();
   $('#fps').value = doc.fps; $('#fpsOut').textContent = doc.fps;
 }
 
 function setTool(t) {
+  if (t !== tool) bend = null;
   tool = t;
   document.querySelectorAll('[data-tool]').forEach(b => b.classList.toggle('on', b.dataset.tool === t));
   document.querySelectorAll('[data-for]').forEach(el => { el.hidden = !el.dataset.for.split(' ').includes(t); });
+  capOptions();
   const T = TOOLS.find(x => x[0] === t);
   $('#toolName').textContent = `${T[2]} (${T[1]})`;
   draw();
 }
-$('#tools').innerHTML = TOOLS.map(([id, key, name]) => `<button data-tool="${id}" title="${name} (${key})">${icon(id)}</button>`).join('');
+$('#tools').innerHTML = TOOLS.map(([id, key, name]) => `<button data-tool="${id}" title="${name} (${key})">${icon(id === 'clone' ? 'stamp' : id)}</button>`).join('');
+$('#shapeName').innerHTML = Object.keys(C.SHAPES).map(n => `<option>${n}</option>`).join('');
 $('#tools').addEventListener('click', e => { const t = e.target.closest('[data-tool]'); if (t) setTool(t.dataset.tool); });
 
 // ---------- option bindings ----------
@@ -376,9 +469,12 @@ function syncOpts() {
   drawDitherSwatch();
 }
 function setOpt(k, v) {
+  const old = opt[k];
   opt[k] = v;
   syncOpts(); saveOpt();
   if (k === 'loop' && playing) { stopPlay(); startPlay(); }
+  syncLayoutOpts();
+  if (k === 'uiScale') rescale(old);
   draw();
 }
 document.addEventListener('input', e => {
@@ -522,38 +618,86 @@ $('#palette').addEventListener('click', e => {
     const h = C.u32ToHex(active());
     if (doc.palette.includes(h)) return toast('Already in the palette');
     if (doc.palette.length >= 256) return toast('256 colors max');
-    structural(() => { doc.palette.push(h); });
+    structural(() => { doc.palette.push(h); }, 'Add swatch');
   } else setColor(C.hexToU32(doc.palette[b.dataset.i]));
 });
 $('#palette').addEventListener('contextmenu', e => {
   const i = e.target.closest('[data-i]')?.dataset.i;
   e.preventDefault();
-  if (i != null) structural(() => { doc.palette.splice(i, 1); });
+  if (i != null) structural(() => { doc.palette.splice(i, 1); }, 'Remove swatch');
 });
 $('#recent').addEventListener('click', e => { const c = e.target.closest('[data-c]')?.dataset.c; if (c) setColor(C.hexToU32(c)); });
 
-// ---------- floating panels (drag by header, resize from the corner, collapse, close, remembered) ----------
+// ---------- floating panels (drag, resize, snap, collapse, close) and layouts, all remembered ----------
 
-const PANELS = ['tools', 'brush', 'color', 'layers', 'frames', 'preview'];
+const PANELS = ['tools', 'brush', 'color', 'layers', 'frames', 'preview', 'history'];
+const PANEL_NAMES = { tools: 'Tools', brush: 'Options', color: 'Color', layers: 'Layers', frames: 'Timeline', preview: 'Preview', history: 'History' };
 const narrow = matchMedia('(max-width: 759px), (orientation: portrait) and (max-width: 1099px)'); // docked, see CSS
-const panelsEl = $('#panels');
-let layout = {}, topZ = 1;
+const panelsEl = $('#panels'), GAP = 12;
+const panel = id => $('#p-' + id);
+const shown = el => !el.classList.contains('hidden');
+// layout[id] = { x, y, w, h?, collapsed, hidden, W, H } for panels the user has touched; the rest follow the preset.
+// W, H = workspace size when it was stored, so it can be re-anchored on another screen size.
+let layout = {}, topZ = 1, ready = false;
 try { layout = JSON.parse(localStorage.getItem('respite.panels')) || {}; } catch { /* private mode etc: defaults */ }
+const saveLayout = () => { try { localStorage.setItem('respite.panels', JSON.stringify(layout)); } catch { /* not persisted, fine */ } };
 
-// Left column (tools, brush, layers), color on the right, timeline along the bottom between them, preview top right.
-// y and h may be functions of the panel, evaluated in PANELS order once widths are set, so they use real heights.
-function defaultLayout() {
-  const W = panelsEl.clientWidth, H = panelsEl.clientHeight;
-  const below = id => () => { const p = $('#p-' + id); return p.offsetTop + p.offsetHeight + 12; };
-  return {
-    tools: { x: 12, y: 12, w: 248 },
-    brush: { x: 12, y: below('tools'), w: 248, collapsed: H < 900 && !narrow.matches }, // short screens: make room for layers
-    color: { x: W - 304, y: 12, w: 290 },
-    layers: { x: 12, y: below('brush'), w: 248, h: el => Math.max(170, H - el.offsetTop - 12) },
-    frames: { x: 272, y: el => H - el.offsetHeight - 12, w: Math.max(300, W - 272 - 316) },
-    preview: { x: W - 304 - 12 - 170, y: 12, w: 170, h: 190, hidden: W < 1440 }, // clear of the zoom bar
-  };
-}
+// Preset layouts. y and h may be functions of the panel, evaluated in PANELS order once widths are set, so they use real heights.
+const below = id => () => { const p = panel(id); return shown(p) ? p.offsetTop + p.offsetHeight + GAP : p.offsetTop; };
+const toBottom = (H, min) => el => Math.max(min, H - el.offsetTop - GAP);
+const shortTools = (H, k) => el => { const room = H - 320 * k; return el.offsetHeight > room ? Math.max(150, room) : undefined; }; // leave room for layers
+const atBottom = H => el => H - el.offsetHeight - GAP;
+const PRESETS = {
+  Default: (W, H, k) => {
+    const L = 248 * k, R = 290 * k; // left and right column widths
+    return {
+      tools: { x: GAP, y: GAP, w: L, h: shortTools(H, k) },
+      brush: { x: GAP, y: below('tools'), w: L, collapsed: H < 900 * k && !narrow.matches }, // short screens: make room for layers
+      color: { x: W - R - GAP, y: GAP, w: R },
+      layers: { x: GAP, y: below('brush'), w: L, h: toBottom(H, 170) },
+      frames: { x: L + 2 * GAP, y: atBottom(H), w: Math.max(300, W - L - R - 4 * GAP) },
+      preview: { x: W - R - 2 * GAP - 170, y: GAP, w: 170, h: 190, hidden: W < 1440 && !narrow.matches }, // clear of the zoom bar
+      history: { x: W - R - 2 * GAP - 200, y: 220, w: 200, h: 240, hidden: true },
+    };
+  },
+  Drawing: (W, H, k) => ({
+    ...PRESETS.Default(W, H, k),
+    tools: { x: GAP, y: GAP, w: 248 * k }, brush: { x: GAP, y: below('tools'), w: 248 * k },
+    layers: { x: GAP, y: GAP, w: 248 * k, h: 300, hidden: true }, frames: { x: 272 * k, y: atBottom(H), w: 500, hidden: true },
+    preview: { x: W - 182, y: GAP, w: 170, h: 190, hidden: true },
+  }),
+  Animation: (W, H, k) => {
+    const L = 248 * k, R = 290 * k, top = H - 210 * k - GAP;
+    return {
+      tools: { x: GAP, y: GAP, w: L, h: shortTools(H, k) }, brush: { x: GAP, y: below('tools'), w: L, collapsed: true },
+      color: { x: W - R - GAP, y: GAP, w: R, h: Math.max(200, top - 230 - 2 * GAP), collapsed: top < 830 * k },
+      layers: { x: GAP, y: below('brush'), w: L, h: toBottom(H, 170) },
+      frames: { x: L + 2 * GAP, y: top, w: W - L - 3 * GAP, h: 210 * k },
+      preview: { x: W - R - GAP, y: below('color'), w: R, h: el => clamp(top - el.offsetTop - GAP, 150, 320) },
+      history: { x: W - R - 2 * GAP - 200, y: GAP, w: 200, h: 240, hidden: true },
+    };
+  },
+  'Left-handed': (W, H, k) => Object.fromEntries(Object.entries(PRESETS.Default(W, H, k)).map(([id, p]) => [id, { ...p, x: W - p.x - p.w }])),
+  Minimal: (W, H, k) => {
+    const d = PRESETS.Default(W, H, k);
+    for (const id of PANELS) d[id].hidden = id !== 'tools' && id !== 'color';
+    return { ...d, tools: { x: GAP, y: GAP, w: 160 * k }, color: { ...d.color, collapsed: true } };
+  },
+  Everything: (W, H, k) => {
+    const d = PRESETS.Default(W, H, k), R = 290 * k, x = W - R - 2 * GAP - 200 * k;
+    return { ...d, brush: { ...d.brush, collapsed: true }, frames: { ...d.frames, w: Math.max(200, x - 248 * k - 3 * GAP) },
+      preview: { x, y: GAP, w: 200 * k, h: 200, hidden: false }, history: { x, y: below('preview'), w: 200 * k, h: toBottom(H, 120), hidden: false } };
+  },
+};
+const MINIS = { // thumbnails: [panel, x, y, w, h] on a 100x50 screen
+  Default: [['tools', 2, 2, 18, 14], ['brush', 2, 18, 18, 4], ['layers', 2, 24, 18, 24], ['color', 78, 2, 20, 40], ['frames', 22, 37, 54, 11]],
+  Drawing: [['tools', 2, 2, 18, 14], ['brush', 2, 18, 18, 18], ['color', 78, 2, 20, 40]],
+  Animation: [['tools', 2, 2, 18, 12], ['layers', 2, 16, 18, 32], ['color', 78, 2, 20, 14], ['preview', 78, 18, 20, 16], ['frames', 22, 36, 76, 12]],
+  'Left-handed': [['color', 2, 2, 20, 40], ['frames', 24, 37, 54, 11], ['tools', 80, 2, 18, 14], ['brush', 80, 18, 18, 4], ['layers', 80, 24, 18, 24]],
+  Minimal: [['tools', 2, 2, 11, 20], ['color', 78, 2, 20, 4]],
+  Everything: [['tools', 2, 2, 18, 14], ['brush', 2, 18, 18, 4], ['layers', 2, 24, 18, 24], ['color', 78, 2, 20, 40], ['preview', 63, 2, 13, 14], ['history', 63, 18, 13, 30], ['frames', 22, 37, 39, 11]],
+};
+const defaultLayout = () => (PRESETS[opt.preset] ?? PRESETS.Default)(panelsEl.clientWidth, panelsEl.clientHeight, opt.uiScale / 100);
 
 function clampPanel(el) {
   if (narrow.matches) return;
@@ -561,95 +705,280 @@ function clampPanel(el) {
   el.style.top = clamp(el.offsetTop, 0, Math.max(0, panelsEl.clientHeight - el.offsetHeight)) + 'px';
 }
 
+// Move a stored span to a workspace of another size: keep to the nearer edge, stretch what ran from edge to edge.
+function anchor(pos, size, S0, S, stretch) {
+  if (!S0 || S0 === S) return [pos, size];
+  const d = S - S0, end = S0 - pos - size, middle = pos + size / 2;
+  if (stretch && (size > S0 * 0.5 || (end <= 24 && size > S0 * 0.3))) return [pos, Math.max(150, size + d)];
+  if (Math.abs(middle - S0 / 2) < S0 * 0.1) return [Math.round(S / 2 - size / 2), size];
+  return [middle > S0 / 2 ? pos + d : pos, size];
+}
+
 function applyLayout() {
-  const d = defaultLayout();
+  const d = defaultLayout(), W = panelsEl.clientWidth, H = panelsEl.clientHeight;
+  document.documentElement.style.setProperty('--dock', clamp(opt.dock, 15, 85) + '%');
   for (const id of PANELS) {
-    const el = $('#p-' + id), s = { ...d[id], ...layout[id] };
+    const el = panel(id), s = { ...d[id], ...layout[id] };
+    if (layout[id]?.x != null) {
+      [s.x, s.w] = anchor(s.x, s.w, s.W, W, true);
+      [s.y, s.h] = anchor(s.y, s.h ?? el.offsetHeight, s.H, H, layout[id].h != null).map((v, i) => i && layout[id].h == null ? undefined : v);
+    }
     el.classList.toggle('collapsed', !!s.collapsed);
     el.classList.toggle('hidden', !!s.hidden);
+    el.style.order = opt.dockOrder.indexOf(id);
     Object.assign(el.style, { left: s.x + 'px', width: s.w + 'px', height: typeof s.h === 'number' ? s.h + 'px' : '' });
     el.style.top = (typeof s.y === 'function' ? s.y(el) : s.y) + 'px';
-    if (typeof s.h === 'function') el.style.height = s.h(el) + 'px';
+    if (typeof s.h === 'function') { const h = s.h(el); el.style.height = h ? h + 'px' : ''; }
     fixMinHeight(el);
-    clampPanel(el);
+    if (id !== 'brush') clampPanel(el);
   }
+  capOptions(); // may shrink it, so clamp after
+  clampPanel(panel('brush'));
   syncToggles();
+  placeZoombar();
 }
 
 // Docked panels have no meaningful position, so only their collapsed/hidden state is kept then.
-function remember(el) {
-  const id = el.id.slice(2), state = { collapsed: el.classList.contains('collapsed'), hidden: el.classList.contains('hidden') };
-  layout[id] = narrow.matches ? { ...layout[id], ...state }
-    : { x: el.offsetLeft, y: el.offsetTop, w: el.offsetWidth, h: el.style.height ? el.offsetHeight : undefined, ...state };
-  try { localStorage.setItem('respite.panels', JSON.stringify(layout)); } catch { /* not persisted, fine */ }
-  fixMinHeight(el);
+function capture(el) {
+  const state = { collapsed: el.classList.contains('collapsed'), hidden: !shown(el) }, old = layout[el.id.slice(2)];
+  if (narrow.matches || !el.offsetWidth) return { ...old, ...state }; // not on screen: nothing to measure
+  return { x: el.offsetLeft, y: el.offsetTop, w: el.offsetWidth, h: parseFloat(el.style.height) || undefined, W: panelsEl.clientWidth, H: panelsEl.clientHeight, ...state };
+}
+function remember(...els) {
+  for (const el of els) { layout[el.id.slice(2)] = capture(el); fixMinHeight(el); }
+  saveLayout();
   syncToggles();
+  placeZoombar();
   draw();
 }
 
 // Layers and Color keep their controls visible and scroll only the list, so they can't get shorter than the controls.
 function fixMinHeight(el) {
   const list = el.querySelector('#layers, #palette');
-  if (!list || el.classList.contains('collapsed') || el.classList.contains('hidden')) return;
-  const pb = el.querySelector('.pb'), cs = getComputedStyle(pb), kids = [...pb.children];
-  const fixed = kids.reduce((sum, k) => sum + (k === list ? 44 : k.offsetHeight), 0) + parseFloat(cs.rowGap) * (kids.length - 1);
-  el.style.minHeight = el.querySelector('.ph').offsetHeight + fixed + parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom) + 6 + 'px';
+  if (!list || el.classList.contains('collapsed') || !shown(el)) return;
+  const pb = el.querySelector('.pb'), cs = getComputedStyle(pb), kids = [...pb.children], k = opt.uiScale / 100;
+  const fixed = kids.reduce((sum, c) => sum + (c === list ? 44 * k : c.getBoundingClientRect().height), 0);
+  el.style.minHeight = Math.ceil(el.querySelector('.ph').getBoundingClientRect().height + fixed
+    + k * (parseFloat(cs.rowGap) * (kids.length - 1) + parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom)) + 6) + 'px';
 }
 
-const syncToggles = () => document.querySelectorAll('[data-toggle]').forEach(b => b.classList.toggle('on', !$('#p-' + b.dataset.toggle).classList.contains('hidden')));
+// Panels directly under el: same column, no big gaps in between.
+const sameColumn = (p, el) => Math.min(p.offsetLeft + p.offsetWidth, el.offsetLeft + el.offsetWidth) - Math.max(p.offsetLeft, el.offsetLeft) >= Math.min(p.offsetWidth, el.offsetWidth) / 2;
+const bottom = p => p.offsetTop + p.offsetHeight;
+// Options changes height with the tool: let it use the room down to the next panel, then scroll.
+function capOptions() {
+  const el = panel('brush');
+  el.style.maxHeight = '';
+  if (!ready || narrow.matches || !shown(el)) return;
+  const next = PANELS.map(panel).filter(p => p !== el && shown(p) && p.offsetTop > el.offsetTop + 60 && sameColumn(p, el)).map(p => p.offsetTop - GAP);
+  el.style.maxHeight = Math.max(150, Math.min(panelsEl.clientHeight - GAP, ...next) - el.offsetTop) + 'px';
+}
+
+// Run fn, which may change el's height, then move the panels stacked under el so they neither overlap nor leave a hole.
+// The last one of the stack gives or takes the height, and if that's not enough el itself has to scroll. Returns the panels that moved.
+function reflow(el, fn) {
+  if (!ready || narrow.matches || !shown(el)) { fn(); return []; }
+  const end = bottom(el), stack = [], room = panelsEl.clientHeight - GAP;
+  let edge = end;
+  for (const p of PANELS.map(panel).filter(p => p !== el && shown(p) && p.offsetTop >= end - 4).sort((a, b) => a.offsetTop - b.offsetTop)) {
+    if (!sameColumn(p, el) || p.offsetTop - edge > 30) continue;
+    stack.push(p); edge = bottom(p);
+  }
+  el.style.maxHeight = '';
+  fn();
+  const d = bottom(el) - end, last = stack.at(-1);
+  if (!last || !d) return [];
+  const sized = last.style.height && !last.classList.contains('collapsed'), lastEnd = bottom(last);
+  for (const p of stack) p.style.top = p.offsetTop + d + 'px';
+  if (sized) last.style.height = Math.max(parseFloat(last.style.minHeight) || 90, (d > 0 ? Math.min(bottom(last), room) : lastEnd) - last.offsetTop) + 'px';
+  const over = Math.min(bottom(last) - room, el.offsetHeight - 150);
+  if (over > 0) {
+    el.style.maxHeight = el.offsetHeight - over + 'px';
+    for (const p of stack) p.style.top = p.offsetTop - over + 'px';
+  }
+  stack.forEach(clampPanel);
+  return stack;
+}
+
+// Centre the zoom bar in the open space rather than on the screen, so side panels don't cover it.
+function placeZoombar() {
+  const { l, r } = freeRect();
+  $('#zoombar').style.left = narrow.matches ? '' : (l + r) / 2 + 'px';
+}
+
+const syncToggles = () => document.querySelectorAll('[data-toggle]').forEach(b => b.classList.toggle('on', shown(panel(b.dataset.toggle))));
+
+// Snapping: where the start / end of a dragged span wants to land, against the workspace and every other panel.
+function snapLines(el, axis) {
+  const [pos, size] = axis === 'x' ? ['offsetLeft', 'offsetWidth'] : ['offsetTop', 'offsetHeight'], S = axis === 'x' ? panelsEl.clientWidth : panelsEl.clientHeight;
+  const starts = [0, GAP], ends = [S, S - GAP];
+  for (const p of PANELS.map(panel)) if (p !== el && shown(p)) {
+    const a = p[pos], b = a + p[size];
+    starts.push(a, b + GAP); ends.push(b, a - GAP);
+  }
+  return { starts, ends };
+}
+const nearest = (v, lines) => lines.reduce((best, l) => Math.abs(l - v) < Math.abs(best) ? l - v : best, 11);
+function snapMove(v, size, { starts, ends }) {
+  const a = nearest(v, starts), b = nearest(v + size, ends), d = Math.abs(a) <= Math.abs(b) ? a : b;
+  return opt.snap && Math.abs(d) <= 10 ? v + d : v;
+}
+const snapEnd = (v, { ends }) => { const d = nearest(v, ends); return opt.snap && Math.abs(d) <= 10 ? v + d : v; };
+
+function setPanel(id, on) {
+  const el = panel(id);
+  if (on && !narrow.matches && layout[id]?.x == null && !shown(el)) { // first time out: use the preset's spot
+    const s = defaultLayout()[id];
+    layout[id] = { hidden: false, collapsed: !!s.collapsed };
+    applyLayout();
+  }
+  el.classList.toggle('hidden', !on);
+  el.style.zIndex = ++topZ;
+  fixMinHeight(el);
+  clampPanel(el);
+  remember(el);
+  capOptions();
+  if (on && id === 'history') renderHistory();
+}
 
 for (const id of PANELS) {
-  const el = $('#p-' + id), ph = el.querySelector('.ph'), grip = el.querySelector('.grip');
+  const el = panel(id), ph = el.querySelector('.ph'), grip = el.querySelector('.grip');
   let drag = null, resize = null;
   el.addEventListener('pointerdown', () => { el.style.zIndex = ++topZ; }, true);
 
   ph.addEventListener('pointerdown', e => {
-    if (narrow.matches || e.target.closest('button')) return;
+    if (narrow.matches || opt.layLock || e.target.closest('button')) return;
     ph.setPointerCapture(e.pointerId);
-    drag = { dx: e.clientX - el.offsetLeft, dy: e.clientY - el.offsetTop };
+    drag = { dx: e.clientX - el.offsetLeft, dy: e.clientY - el.offsetTop, x: snapLines(el, 'x'), y: snapLines(el, 'y'), moved: false };
   });
   ph.addEventListener('pointermove', e => {
     if (!drag) return;
-    el.style.left = e.clientX - drag.dx + 'px';
-    el.style.top = e.clientY - drag.dy + 'px';
+    drag.moved = true;
+    el.style.left = snapMove(e.clientX - drag.dx, el.offsetWidth, drag.x) + 'px';
+    el.style.top = snapMove(e.clientY - drag.dy, el.offsetHeight, drag.y) + 'px';
     clampPanel(el);
   });
-  const endDrag = () => { if (drag) { drag = null; remember(el); } };
+  const endDrag = () => { if (drag?.moved) { remember(el); capOptions(); } drag = null; };
   ph.addEventListener('pointerup', endDrag);
   ph.addEventListener('pointercancel', endDrag);
+  ph.addEventListener('dblclick', e => { if (!e.target.closest('button')) toggleCollapse(); });
 
   grip.addEventListener('pointerdown', e => {
     grip.setPointerCapture(e.pointerId);
-    resize = { x: e.clientX, y: e.clientY, w: el.offsetWidth, h: el.offsetHeight };
+    resize = { x: e.clientX, y: e.clientY, w: el.offsetWidth, h: el.offsetHeight, sx: snapLines(el, 'x'), sy: snapLines(el, 'y') };
   });
   grip.addEventListener('pointermove', e => {
     if (!resize) return;
-    el.style.width = clamp(resize.w + e.clientX - resize.x, 150, panelsEl.clientWidth - el.offsetLeft) + 'px';
-    el.style.height = clamp(resize.h + e.clientY - resize.y, 90, panelsEl.clientHeight - el.offsetTop) + 'px';
+    const x = el.offsetLeft, y = el.offsetTop;
+    el.style.width = clamp(snapEnd(x + resize.w + e.clientX - resize.x, resize.sx) - x, 150, panelsEl.clientWidth - x) + 'px';
+    el.style.height = clamp(snapEnd(y + resize.h + e.clientY - resize.y, resize.sy) - y, 90, panelsEl.clientHeight - y) + 'px';
     if (id === 'preview') draw();
   });
-  const endResize = () => { if (resize) { resize = null; remember(el); } };
+  const endResize = () => { if (resize) { resize = null; remember(el); capOptions(); } };
   grip.addEventListener('pointerup', endResize);
   grip.addEventListener('pointercancel', endResize);
 
-  el.querySelector('.min').onclick = () => { el.classList.toggle('collapsed'); clampPanel(el); remember(el); };
-  el.querySelector('.close').onclick = () => { el.classList.add('hidden'); remember(el); };
+  const toggleCollapse = () => {
+    const moved = reflow(el, () => { el.classList.toggle('collapsed'); fixMinHeight(el); });
+    clampPanel(el);
+    remember(el, ...moved);
+    capOptions();
+  };
+  el.querySelector('.min').onclick = toggleCollapse;
+  el.querySelector('.close').onclick = () => { setPanel(id, false); if (narrow.matches) toast('Bring it back from Layouts'); };
 }
 
 $('#toggles').addEventListener('click', e => {
-  const b = e.target.closest('[data-toggle]');
-  if (!b) return;
-  const el = $('#p-' + b.dataset.toggle);
-  el.classList.toggle('hidden');
-  el.style.zIndex = ++topZ;
-  clampPanel(el);
-  remember(el);
+  const id = e.target.closest('[data-toggle]')?.dataset.toggle;
+  if (!id) return;
+  if (document.body.classList.contains('focus')) { setFocus(false); return setPanel(id, true); }
+  setPanel(id, !shown(panel(id)));
 });
 
+function setFocus(on) {
+  document.body.classList.toggle('focus', on);
+  $('#focusBtn').classList.toggle('on', on);
+  if (on) toast('Focus mode: tap the button again to bring panels back');
+  requestAnimationFrame(() => { placeZoombar(); if (narrow.matches) fit(); else draw(); });
+}
+
+// Docked: drag the divider to share the screen between canvas and panels.
+$('#dockGrip').addEventListener('pointerdown', e => e.currentTarget.setPointerCapture(e.pointerId));
+$('#dockGrip').addEventListener('pointermove', e => {
+  if (!e.currentTarget.hasPointerCapture(e.pointerId)) return;
+  const r = $('#work').getBoundingClientRect();
+  opt.dock = Math.round(clamp((r.bottom - e.clientY) / r.height * 100, 15, 85));
+  document.documentElement.style.setProperty('--dock', opt.dock + '%');
+});
+$('#dockGrip').addEventListener('lostpointercapture', () => { saveOpt(); fit(); });
+
+// Panel look and behavior options that aren't just read when needed.
+function syncLayoutOpts() {
+  const st = document.documentElement.style;
+  st.setProperty('--ui', opt.uiScale / 100); st.setProperty('--po', opt.panelOpacity / 100);
+  document.body.classList.toggle('locked', opt.layLock);
+}
+function rescale(from) {
+  const k = opt.uiScale / from;
+  for (const s of Object.values(layout)) { if (s.w) s.w = Math.round(s.w * k); if (s.h) s.h = Math.round(s.h * k); }
+  saveLayout(); applyLayout();
+}
+
+const COLORS = { tools: '--pink', brush: '--lime', color: '--cyan', layers: '--yellow', frames: '--orange', preview: '--violet', history: '--cream' };
+const mini = rects => `<svg class="mini" viewBox="0 0 100 50" preserveAspectRatio="none">${rects.map(([id, x, y, w, h]) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="1.5" fill="var(${COLORS[id]})"/>`).join('')}</svg>`;
+const miniOf = L => mini(PANELS.filter(id => L[id]?.W && !L[id].hidden).map(id => { const s = L[id]; return [id, s.x / s.W * 100, s.y / s.H * 50, s.w / s.W * 100, s.collapsed ? 4 : (s.h || 200) / s.H * 50].map(v => typeof v === 'number' ? +v.toFixed(1) : v); }));
+
+function renderLayouts() {
+  $('#layPresets').innerHTML = Object.keys(PRESETS).map(n => `<button data-preset="${n}" class="${n === opt.preset && !Object.keys(layout).length ? 'on' : ''}">${mini(MINIS[n])}${n}</button>`).join('');
+  const names = Object.keys(opt.layouts);
+  $('#laySaved').innerHTML = names.length ? names.map(n => `<div class="laySlot" data-lay="${esc(n)}"><button data-act="load">${miniOf(opt.layouts[n].panels)}${esc(n)}</button>
+    <div class="row"><button data-act="update" title="Overwrite with the current layout">${icon('save')}</button><button data-act="del" title="Delete">${icon('trash')}</button></div></div>`).join('')
+    : '<div class="hint" style="grid-column: 1 / -1">Arrange the panels how you like, then save them here.</div>';
+  const order = narrow.matches ? opt.dockOrder : PANELS;
+  $('#layPanels').innerHTML = order.map(id => `<div data-p="${id}"><label><input type="checkbox" ${shown(panel(id)) ? 'checked' : ''}> ${PANEL_NAMES[id]}</label>`
+    + (narrow.matches ? `<button data-move="-1" title="Move up">${icon('up')}</button><button data-move="1" title="Move down">${icon('down')}</button>` : '') + '</div>').join('');
+}
+function loadLayout(preset, panels = {}) {
+  opt.preset = preset;
+  layout = structuredClone(panels);
+  saveOpt(); saveLayout();
+  if (document.body.classList.contains('focus')) setFocus(false);
+  applyLayout(); fit(); renderHistory(); renderLayouts();
+}
+const storeLayout = name => {
+  opt.layouts[name] = { preset: opt.preset, panels: Object.fromEntries(PANELS.map(id => [id, capture(panel(id))])) };
+  saveOpt(); renderLayouts();
+};
+$('#layPresets').addEventListener('click', e => { const n = e.target.closest('[data-preset]')?.dataset.preset; if (n) loadLayout(n); });
+$('#laySaved').addEventListener('click', async e => {
+  const act = e.target.closest('[data-act]')?.dataset.act, n = e.target.closest('[data-lay]')?.dataset.lay;
+  if (!act) return;
+  if (act === 'load') loadLayout(opt.layouts[n].preset, opt.layouts[n].panels);
+  else if (act === 'update') { storeLayout(n); toast(`Updated ${n}`); }
+  else if (await ask(`Delete the layout "${n}"?`, null) !== null) { delete opt.layouts[n]; saveOpt(); renderLayouts(); }
+});
+$('#layPanels').addEventListener('click', e => {
+  const id = e.target.closest('[data-p]')?.dataset.p, d = +e.target.closest('[data-move]')?.dataset.move;
+  if (!id || !d) return;
+  const o = opt.dockOrder, i = o.indexOf(id);
+  if (!o[i + d]) return;
+  [o[i], o[i + d]] = [o[i + d], o[i]];
+  saveOpt(); applyLayout(); renderLayouts();
+});
+$('#layPanels').addEventListener('change', e => setPanel(e.target.closest('[data-p]').dataset.p, e.target.checked));
+
 // Rotating between docked (portrait) and floating (landscape): positions computed for one are wrong for the other.
-narrow.addEventListener('change', () => { applyLayout(); fit(); });
-// Rotation, split screen, soft keyboard: keep every panel reachable.
-new ResizeObserver(() => document.querySelectorAll('.panel').forEach(clampPanel)).observe(panelsEl);
+narrow.addEventListener('change', () => { if (ready) { applyLayout(); fit(); } });
+// Rotation, split screen, desktop window: re-anchor. While typing it's the soft keyboard, so only keep panels reachable until it's gone.
+const typing = () => document.activeElement?.matches('input:not([type=range]):not([type=checkbox]), textarea');
+let wsize = '', stale = false;
+new ResizeObserver(() => {
+  const s = panelsEl.clientWidth + 'x' + panelsEl.clientHeight;
+  if (!ready || s === wsize || !panelsEl.clientWidth) return;
+  wsize = s;
+  if (typing()) { stale = true; PANELS.map(panel).forEach(clampPanel); } else applyLayout();
+}).observe(panelsEl);
+document.addEventListener('focusout', () => { if (stale) setTimeout(() => { if (!typing()) { stale = false; applyLayout(); } }, 350); });
 
 // ---------- document changes ----------
 
@@ -667,21 +996,36 @@ function clampSel() {
   if (sel && (sel.x + sel.w > doc.w || sel.y + sel.h > doc.h)) sel = C.maskSel(C.selMask(sel, doc.w, doc.h), doc.w, doc.h); // undo can shrink the canvas
 }
 
+let doing = 'Edit'; // what the user is up to, for the history list: the running action or tool
+
 // Any edit that changes doc shape: snapshot so it can be undone. fn returning false = no-op.
-function structural(fn) {
+function structural(fn, label = doing) {
   const before = C.cloneDoc(doc);
   if (fn() === false) return;
-  hist.push({ before, after: C.cloneDoc(doc) });
+  hist.push({ before, after: C.cloneDoc(doc), label });
   clampSel(); changed();
 }
 
-const undo = () => { stopPlay(); if (hist.undo(doc)) { clampSel(); changed(); } };
-const redo = () => { stopPlay(); if (hist.redo(doc)) { clampSel(); changed(); } };
+// Step n places through history (negative = undo), then show the frame and layer that changed.
+function travel(n) {
+  stopPlay();
+  bend = null;
+  let e, moved = false;
+  for (; n; n -= Math.sign(n)) {
+    e = n < 0 ? hist.undo(doc) : hist.redo(doc);
+    if (!e) break;
+    moved = true;
+    if ('f' in e) { frame = e.f; layer = e.l; }
+    if ('s0' in e) sel = n < 0 ? e.s0 : e.s1; // moves and transforms carry the selection along
+  }
+  if (moved) { clampSel(); changed(); }
+}
+const undo = () => travel(-1), redo = () => travel(1);
 
-// Record a cel edit for undo if anything actually changed.
-function commitCel(cel, before, f = frame, l = layer) {
+// Record a cel edit for undo if anything actually changed. extra: { label, s0, s1 } (s0/s1 = selection before/after).
+function commitCel(cel, before, extra) {
   const after = cel.slice();
-  if (after.some((v, i) => v !== before[i])) { hist.push({ f, l, before, after }); changed(); return true; }
+  if (after.some((v, i) => v !== before[i])) { hist.push({ f: frame, l: layer, before, after, label: doing, ...extra }); changed(); return true; }
   draw();
   return false;
 }
@@ -759,6 +1103,11 @@ function spray(p, e) {
 // Ink for the special brushes: returns what to paint over `before` at x,y, or null to leave it.
 function inkFor(t) {
   if (t === 'dither') return (x, y) => C.dithered(x, y, opt.dither) ? stroke.paint : opt.ditherBg ? bg : null;
+  if (t === 'recolor') return (x, y, b) => b >>> 24 && C.near(C.withAlpha(b, 255), C.withAlpha(bg, 255), opt.tol) ? C.withAlpha(color, b >>> 24) : null;
+  if (t === 'clone') {
+    const { x: dx, y: dy } = cloneOff, from = doc.frames[cloneSrc.f]?.[cloneSrc.l] ?? cel(), src = from.slice(); // as it was when the stroke began
+    return (x, y) => { const sx = x - dx, sy = y - dy; return sx < 0 || sy < 0 || sx >= doc.w || sy >= doc.h ? null : src[sy * doc.w + sx] || null; };
+  }
   if (t === 'shade') {
     const pal = doc.palette, dir = +opt.shadeDir;
     return (x, y, b) => {
@@ -780,27 +1129,159 @@ function constrain(a, b, t) {
   return { x: a.x + Math.sign(dx || 1) * m, y: a.y + Math.sign(dy || 1) * m };
 }
 
+// Drag-out tools that redraw from scratch on every move.
+const DRAGGED = {
+  line: (a, b, f) => C.line(a.x, a.y, b.x, b.y, f),
+  curve: (a, b, f) => C.line(a.x, a.y, b.x, b.y, f), // the second drag bends it, see `bend`
+  rect: (a, b, f, fill) => C.rect(a.x, a.y, b.x, b.y, f, fill),
+  ellipse: (a, b, f, fill) => C.ellipse(a.x, a.y, b.x, b.y, f, fill),
+  shape: (a, b, f, fill) => C.shape(opt.shapeName, a.x, a.y, b.x, b.y, f, fill),
+};
+function drawDragged(a, b) {
+  const st = stroke, boxy = tool !== 'line' && tool !== 'curve', dab = (x, y) => plot(x, y, null);
+  st.s.reset();
+  DRAGGED[tool](a, b, dab, boxy && opt.fillMode === 'fill');
+  if (!boxy || opt.fillMode !== 'both') return;
+  const done = st.s.mask.slice(), o = { wrap: opt.tile, ink: (x, y) => done[y * doc.w + x] ? null : bg }; // BG goes inside, never over the outline
+  DRAGGED[tool](a, b, (x, y) => { for (const [px, py] of mirrors(x, y)) st.s.dab(px, py, 1, bg, false, o); }, true);
+}
+let bend = null; // the straight line just drawn with the curve tool, waiting to be bent: { a, b, entry }
+let cloneSrc = null, cloneOff = null; // clone stamp: { x, y, f, l } to copy from, and how far the copy is from it
+
+// The selection a rectangle / ellipse select drag stands for.
+function draggedSel({ select, start: a, cur: b }) {
+  if (select === 'select') return C.rectFrom(a.x, a.y, b.x, b.y, doc.w, doc.h);
+  const m = new Uint8Array(doc.w * doc.h);
+  C.ellipse(a.x, a.y, b.x, b.y, (x, y) => { if (x >= 0 && y >= 0 && x < doc.w && y < doc.h) m[y * doc.w + x] = 1; }, true);
+  return C.maskSel(m, doc.w, doc.h);
+}
+
+// ---------- move tool: drag, stretch and rotate ----------
+
+// The pixels being transformed, as first picked up. While nothing else happens in between, every further drag starts again
+// from these, so repeated stretching and turning doesn't wear them down, and what's underneath comes back.
+let lift = null; // { src, s0, m, entry, sel, f, l }
+const liftOK = () => lift && lift.entry === hist.undos.at(-1) && lift.sel === sel && lift.f === frame && lift.l === layer;
+const apply = (m, x, y) => ({ x: m[0] * x + m[2] * y + m[4], y: m[1] * x + m[3] * y + m[5] });
+const invert = m => {
+  const d = m[0] * m[3] - m[1] * m[2];
+  return [m[3] / d, -m[1] / d, -m[2] / d, m[0] / d, (m[2] * m[5] - m[3] * m[4]) / d, (m[1] * m[4] - m[0] * m[5]) / d];
+};
+const docF = e => { const p = screenPt(e); return { x: (p.x - panX) / zoom, y: (p.y - panY) / zoom }; };
+
+// On-screen handles around the (possibly already transformed) selection. u, v = position in its box, 0..1.
+function handles() {
+  const { s0: s, m } = liftOK() && lift.s0 ? lift : { s0: sel, m: C.IDENT };
+  const at = (u, v) => { const p = apply(m, s.x + u * s.w, s.y + v * s.h); return { u, v, x: panX + p.x * zoom, y: panY + p.y * zoom }; };
+  const list = [[0, 0], [0.5, 0], [1, 0], [1, 0.5], [1, 1], [0.5, 1], [0, 1], [0, 0.5]].map(([u, v]) => at(u, v));
+  const c = at(0.5, 0.5), t = list[1], d = Math.hypot(t.x - c.x, t.y - c.y) || 1;
+  return { list, c, knob: { rot: true, x: t.x + (t.x - c.x) / d * 30, y: t.y + (t.y - c.y) / d * 30 }, top: t };
+}
+function drawHandles() {
+  const { list, knob, top } = handles();
+  ctx.save();
+  ctx.lineWidth = 2; ctx.strokeStyle = '#ff5fa2';
+  ctx.beginPath(); list.filter((_, i) => !(i % 2)).forEach((h, i) => ctx[i ? 'lineTo' : 'moveTo'](h.x, h.y)); ctx.closePath();
+  ctx.moveTo(top.x, top.y); ctx.lineTo(knob.x, knob.y); ctx.stroke();
+  ctx.strokeStyle = '#0d0b12';
+  for (const h of list) { ctx.fillStyle = '#fff4dc'; ctx.fillRect(h.x - 5, h.y - 5, 10, 10); ctx.strokeRect(h.x - 5, h.y - 5, 10, 10); }
+  ctx.beginPath(); ctx.arc(knob.x, knob.y, 7, 0, 7); ctx.fillStyle = '#b8f35b'; ctx.fill(); ctx.stroke();
+  ctx.restore();
+}
+function handleAt(e) {
+  const p = screenPt(e), reach = e.pointerType === 'touch' ? 22 : 12, { list, c, knob } = handles();
+  const near = [knob, ...list].map(h => ({ h, d: Math.hypot(h.x - p.x, h.y - p.y) })).sort((a, b) => a.d - b.d)[0];
+  // on a tiny selection the handles would cover everything: the middle always drags
+  return near.d <= reach && near.d < Math.hypot(c.x - p.x, c.y - p.y) ? near.h : null;
+}
+function beginMove(e, raw) {
+  const L = liftOK() ? lift : { src: cel().slice(), s0: sel, m: C.IDENT };
+  stroke = { move: true, cel: cel(), before: cel().slice(), sel0: sel, start: raw, from: docF(e), hit: sel && handleAt(e), L, m: L.m };
+}
+function moveBy(e, raw) {
+  const st = stroke, { L, hit } = st, s = L.s0, p = docF(e);
+  if (!hit) st.m = C.mul([1, 0, 0, 1, raw.x - st.start.x, raw.y - st.start.y], L.m);
+  else if (hit.rot) {
+    const c = apply(L.m, s.x + s.w / 2, s.y + s.h / 2), now = Math.atan2(L.m[1], L.m[0]) * 180 / Math.PI;
+    let deg = (Math.atan2(p.y - c.y, p.x - c.x) - Math.atan2(st.from.y - c.y, st.from.x - c.x)) * 180 / Math.PI;
+    if (e.shiftKey || opt.keepAspect) deg = Math.round((now + deg) / 15) * 15 - now;
+    st.m = C.mul(C.matAbout(c.x, c.y, deg), L.m);
+  } else {
+    // work in the box's own space: scale about the opposite side so the dragged one follows the pointer
+    const q = apply(invert(L.m), Math.round(p.x), Math.round(p.y)), ax = s.x + (1 - hit.u) * s.w, ay = s.y + (1 - hit.v) * s.h;
+    const k = (v, a, u, n) => { if (u === 0.5) return 1; const r = (v - a) / ((2 * u - 1) * n); return Math.sign(r || 1) * Math.max(Math.abs(r), 1 / n); };
+    let kx = k(q.x, ax, hit.u, s.w), ky = k(q.y, ay, hit.v, s.h);
+    if ((e.shiftKey || opt.keepAspect) && hit.u !== 0.5 && hit.v !== 0.5) { const b = Math.max(Math.abs(kx), Math.abs(ky)); kx = Math.sign(kx) * b; ky = Math.sign(ky) * b; }
+    st.m = C.mul(L.m, [kx, 0, 0, ky, ax - kx * ax, ay - ky * ay]);
+  }
+  const ns = C.xform(L.src, doc.w, doc.h, s, st.m, st.cel);
+  if (s) sel = ns;
+}
+function endMove(st) {
+  const label = !st.hit ? 'Move' : st.hit.rot ? 'Rotate' : 'Stretch';
+  if (commitCel(st.cel, st.before, { label, s0: st.sel0, s1: sel })) lift = st.L.s0 && !sel ? null : { ...st.L, m: st.m, entry: hist.undos.at(-1), sel, f: frame, l: layer };
+}
+
+const FONTS = [['Silkscreen', 'Silkscreen (8 px pixel font)'], ['Pixelify Sans', 'Pixelify Sans'], ['sans-serif', 'Sans'], ['serif', 'Serif'], ['monospace', 'Mono']];
+let lastText = { t: 'Text', f: 'Silkscreen', s: 8, b: false, i: false, aa: false };
+async function typeText(p) {
+  const c = cel(), before = c.slice(), cv = document.createElement('canvas');
+  cv.width = doc.w; cv.height = doc.h;
+  const x = cv.getContext('2d', { willReadFrequently: true });
+  const L = lastText, run = v => {
+    x.clearRect(0, 0, doc.w, doc.h);
+    x.font = `${v.i ? 'italic ' : ''}${v.b ? 700 : 400} ${clamp(v.s, 4, 256)}px "${v.f}"`.replace(/"(sans-serif|serif|monospace)"/, '$1');
+    x.textBaseline = 'top';
+    v.t.split('\n').forEach((line, i) => x.fillText(line, p.x, p.y + i * Math.round(v.s * 1.1)));
+    const d = x.getImageData(0, 0, doc.w, doc.h).data;
+    for (let i = 0; i < c.length; i++) {
+      const a = v.aa ? d[i * 4 + 3] / 255 : d[i * 4 + 3] >= 128 ? 1 : 0;
+      c[i] = a && C.inRect(sel, i % doc.w, (i / doc.w) | 0) ? C.over(before[i], C.withAlpha(color, Math.round((color >>> 24) * a))) : before[i];
+    }
+    draw();
+  };
+  const v = await form('Text', [{ k: 't', label: 'Text', type: 'text', value: L.t }, { k: 'f', label: 'Font', type: 'select', options: FONTS, value: L.f },
+    { k: 's', label: 'Size', type: 'range', min: 4, max: 96, value: L.s }, { k: 'b', label: 'Bold', type: 'check', value: L.b }, { k: 'i', label: 'Italic', type: 'check', value: L.i },
+    { k: 'aa', label: 'Smooth edges', type: 'check', value: L.aa }], run);
+  if (!v) { c.set(before); return draw(); }
+  lastText = v;
+  run(v);
+  if (commitCel(c, before, { label: 'Text' })) { pushRecent(color); renderPalette(); }
+}
+
 function beginStroke(e) {
   stopPlay();
+  doing = TOOLS.find(t => t[0] === tool)[2];
   const raw = docPt(e), p = wrapPt(raw);
   // button 2 = stylus side button / right mouse, Alt = desktop: eyedropper while held
-  if (tool === 'picker' || e.button === 2 || (e.altKey && !['select', 'lasso', 'wand'].includes(tool))) { stroke = { pick: true }; return pick(p); }
+  if (tool === 'picker' || e.button === 2 || (e.altKey && tool !== 'clone' && !SELECTY.includes(tool))) { stroke = { pick: true }; return pick(p); }
   const mode = e.shiftKey ? 'add' : e.altKey ? 'subtract' : opt.selMode;
-  if (tool === 'select' || tool === 'lasso') { stroke = { select: tool, start: raw, cur: null, pts: [raw], moved: false, mode }; return draw(); }
+  if (tool === 'movesel') { stroke = sel ? { outline: true, start: raw, r: sel } : { blocked: true }; if (!sel) toast('Nothing selected'); return; }
+  if (tool === 'select' || tool === 'selellipse' || tool === 'lasso') { stroke = { select: tool, start: raw, cur: null, pts: [raw], moved: false, mode }; return draw(); }
   if (tool === 'wand') {
     stroke = { blocked: true };
     if (p.x < 0 || p.y < 0 || p.x >= doc.w || p.y >= doc.h) return;
     sel = C.combineSel(sel, C.maskSel(C.wand(cel(), doc.w, doc.h, p.x, p.y, opt.tol, opt.contiguous), doc.w, doc.h), mode, doc.w, doc.h);
     return draw();
   }
+  if (tool === 'clone' && (e.altKey || !cloneSrc)) {
+    stroke = { blocked: true };
+    cloneSrc = { ...p, f: frame, l: layer }; cloneOff = null;
+    toast('Source set: now paint');
+    return draw();
+  }
   if (!editable()) { stroke = { blocked: true }; return; }
+  if (tool === 'text') { stroke = { blocked: true, text: raw }; return; } // opens on release, so a pinch doesn't trigger it
+  if (tool === 'clone') cloneOff ??= { x: p.x - cloneSrc.x, y: p.y - cloneSrc.y };
   const c = cel();
-  if (tool === 'move') { stroke = { move: true, cel: c, before: c.slice(), start: raw, r: sel ?? { x: 0, y: 0, w: doc.w, h: doc.h }, hadSel: !!sel }; return; }
+  if (tool === 'move') return beginMove(e, raw);
+  const bending = tool === 'curve' && bend && bend.entry === hist.undos.at(-1) && bend.entry.f === frame && bend.entry.l === layer ? bend : null;
+  if (bending) c.set(bending.entry.before); // take the straight line back off, the curve replaces it
   const s = new C.Stroke(c, doc.w, doc.h, sel);
   // button 5 = the eraser end of a stylus
   const erase = tool === 'eraser' || e.button === 5;
   stroke = {
-    s, start: raw, last: raw, erase, size: tool === 'spray' ? 1 : opt.size, path: [], paint: color,
+    bending, s, start: raw, last: raw, erase, size: tool === 'spray' ? 1 : opt.size, path: [], paint: color,
     pp: opt.pp && opt.size === 1 && ['pencil', 'eraser', 'shade'].includes(tool),
     pressure: ['pencil', 'eraser', 'spray', 'dither'].includes(tool) && opt.dyn !== 'off',
     o: { round: opt.shape === 'round', wrap: opt.tile, ink: erase ? null : inkFor(tool) },
@@ -812,6 +1293,7 @@ function beginStroke(e) {
   }
   if (tool === 'gradient') return;
   if (tool === 'spray') { spray(raw, e); stroke.timer = setInterval(() => { spray(stroke.last, null); draw(); }, 60); return draw(); }
+  if (bending) { c.set(bending.entry.after); return draw(); } // unchanged until the drag moves
   stroke.pp ? ppPlot(raw.x, raw.y, e) : plot(raw.x, raw.y, e);
   draw();
 }
@@ -827,23 +1309,25 @@ function moveStroke(e) {
     stroke.cur = raw;
     return draw();
   }
-  if (stroke.move) {
-    const dx = raw.x - stroke.start.x, dy = raw.y - stroke.start.y, r = stroke.r;
-    C.shift(stroke.before, doc.w, doc.h, r, dx, dy, stroke.cel);
-    if (stroke.hadSel) sel = C.moveSel(r, dx, dy, doc.w, doc.h);
+  if (stroke.outline) { sel = C.moveSel(stroke.r, raw.x - stroke.start.x, raw.y - stroke.start.y, doc.w, doc.h) ?? sel; return draw(); }
+  if (stroke.move) { moveBy(e, raw); return draw(); }
+  if (stroke.bending) {
+    if (!stroke.bent && raw.x === stroke.start.x && raw.y === stroke.start.y) return;
+    stroke.bent = true;
+    stroke.s.reset();
+    C.curve(stroke.bending.a, stroke.bending.b, raw, (x, y) => plot(x, y, null));
     return draw();
   }
   if (tool === 'gradient') {
     stroke.s.reset();
     const a = wrapPt(stroke.start);
     C.gradient(stroke.s.cel, stroke.s.before, doc.w, doc.h, a.x, a.y, raw.x - stroke.start.x + a.x, raw.y - stroke.start.y + a.y, color, bg,
-      { radial: opt.radial, dither: opt.gradType === 'dither', clip: sel });
+      { type: opt.gradShape, dither: opt.gradType === 'dither', clip: sel });
     return draw();
   }
-  if (tool === 'line' || tool === 'rect' || tool === 'ellipse') {
-    stroke.s.reset();
-    const q = e.shiftKey ? constrain(stroke.start, raw, tool) : raw, f = C[tool];
-    f(stroke.start.x, stroke.start.y, q.x, q.y, (x, y) => plot(x, y, null), opt.filled);
+  if (DRAGGED[tool]) {
+    stroke.end = e.shiftKey ? constrain(stroke.start, raw, tool === 'curve' ? 'line' : tool) : raw;
+    drawDragged(stroke.start, stroke.end);
   } else if (tool === 'spray') {
     spray(raw, e);
   } else {
@@ -856,25 +1340,35 @@ function moveStroke(e) {
 function endStroke() {
   const st = stroke;
   stroke = null;
-  if (!st || st.blocked || st.pick) return draw();
+  if (st?.text) typeText(st.text);
+  if (!st || st.blocked || st.pick || st.outline) return draw();
   clearInterval(st.timer);
+  if (st.move) return endMove(st);
+  if (st.bending) {
+    bend = null;
+    if (!st.bent) return draw();
+    hist.undos.pop(); // line + bend = one step
+  }
   if (st.select) {
     if (!st.moved) { if (st.mode === 'replace') sel = null; } // a tap with a select tool deselects
     else {
       const b = st.select === 'lasso' ? C.maskSel(C.polygonMask(st.pts, doc.w, doc.h), doc.w, doc.h)
-        : C.rectFrom(st.start.x, st.start.y, st.cur.x, st.cur.y, doc.w, doc.h);
+        : draggedSel(st);
       sel = C.combineSel(sel, b, st.mode, doc.w, doc.h);
     }
     return draw();
   }
-  const c = st.s?.cel ?? st.cel, before = st.s?.before ?? st.before;
-  if (commitCel(c, before) && st.s && !st.erase && tool !== 'shade') { pushRecent(color); renderPalette(); }
+  if (!commitCel(st.s.cel, st.s.before)) return;
+  if (tool === 'curve' && !st.bending && st.end) bend = { a: st.start, b: st.end, entry: hist.undos.at(-1) };
+  if (!st.erase && tool !== 'shade' && tool !== 'clone') { pushRecent(color); renderPalette(); }
 }
 
 function cancelStroke() {
   clearInterval(stroke?.timer);
   stroke?.s?.reset();
-  if (stroke?.move) { stroke.cel.set(stroke.before); if (stroke.hadSel) sel = stroke.r; }
+  if (stroke?.bending) { stroke.s.cel.set(stroke.bending.entry.after); }
+  if (stroke?.move) { stroke.cel.set(stroke.before); sel = stroke.sel0; }
+  if (stroke?.outline) sel = stroke.r;
   stroke = null;
   draw();
 }
@@ -923,7 +1417,7 @@ view.addEventListener('pointermove', e => {
   }
   if (pan) { const p = screenPt(e); panX = p.x - pan.x; panY = p.y - pan.y; return draw(); }
   if (!stroke) return;
-  const evs = e.getCoalescedEvents?.();
+  const evs = stroke.move ? null : e.getCoalescedEvents?.(); // a move only needs the latest position
   for (const ev of evs?.length ? evs : [e]) moveStroke(ev);
 });
 
@@ -953,17 +1447,18 @@ const deselect = () => { sel = null; draw(); };
 function editCel(fn) {
   if (!editable()) return;
   const c = cel(), before = c.slice();
+  const s0 = sel;
   fn(c);
-  commitCel(c, before);
+  commitCel(c, before, s0 === sel ? {} : { s0, s1: sel });
 }
 const clearSelection = () => editCel(c => C.mapPixels(c, doc.w, doc.h, sel, () => 0));
-function copy() {
-  clipboard = C.copySel(cel(), doc.w, doc.h, sel);
+function copy(px = cel()) {
+  clipboard = C.copySel(px, doc.w, doc.h, sel);
   toast(`Copied ${clipboard.w}×${clipboard.h}`);
 }
 // Pastes land on a fresh layer, selected and ready to drag with the move tool.
 function paste() {
-  if (!clipboard) return toast('Nothing to copy yet');
+  if (!clipboard) return toast('Nothing to paste yet');
   const cb = clipboard, fits = cb.x + cb.w <= doc.w && cb.y + cb.h <= doc.h, x0 = fits ? cb.x : 0, y0 = fits ? cb.y : 0; // canvas may have shrunk
   const m = new Uint8Array(doc.w * doc.h);
   structural(() => {
@@ -985,10 +1480,10 @@ function transformCel(fn) {
 }
 function nudge(dx, dy) {
   if (!editable()) return;
-  const c = cel(), before = c.slice(), r = sel ?? { x: 0, y: 0, w: doc.w, h: doc.h };
+  const c = cel(), before = c.slice(), r = sel ?? { x: 0, y: 0, w: doc.w, h: doc.h }, s0 = sel;
   C.shift(before, doc.w, doc.h, r, dx, dy, c);
   if (sel) sel = C.moveSel(sel, dx, dy, doc.w, doc.h);
-  commitCel(c, before);
+  commitCel(c, before, { label: 'Nudge', s0, s1: sel });
 }
 
 // Sprite-wide changes. Rejects results bigger than MAX.
@@ -999,26 +1494,54 @@ function resizeDoc(fn, w, h) {
 }
 
 // Effects run on the current cel (or that layer in every frame), with a live preview while the form is open.
-async function effect(title, fields, apply) {
+let lastFx = null; // { title, apply, v } for Repeat last effect
+async function effect(title, fields, apply, given) {
   if (!editable()) return;
   const cels = doc.frames.map(f => f[layer]), befores = cels.map(c => c.slice());
   const fs = doc.frames.length > 1 ? [...fields, { k: 'all', label: 'All frames', type: 'check', value: false }] : fields;
-  const run = v => { cels.forEach((c, i) => { c.set(befores[i]); if (i === frame || v.all) apply(c, v); }); renderFrames(); draw(); };
-  const v = fs.length ? await form(title, fs, run) : {};
-  if (!v) { cels.forEach((c, i) => c.set(befores[i])); renderFrames(); return draw(); }
-  run(v);
+  const run = (v, all) => { cels.forEach((c, i) => { c.set(befores[i]); if (i === frame || all) apply(c, v); }); draw(); };
+  // Slow effects on big sprites: preview only the newest values, once the last preview is on screen.
+  let timer = 0;
+  const v = given ?? (fs.length ? await form(title, fs, v => { clearTimeout(timer); timer = setTimeout(() => run(v), 16); }) : {});
+  clearTimeout(timer);
+  if (!v) { cels.forEach((c, i) => c.set(befores[i])); return draw(); }
+  lastFx = { title, apply, v };
+  run(v, v.all);
   if (v.all) {
     const before = C.cloneDoc(doc);
     before.frames.forEach((f, i) => { f[layer] = befores[i]; });
-    hist.push({ before, after: C.cloneDoc(doc) });
+    hist.push({ before, after: C.cloneDoc(doc), label: title });
     changed();
-  } else commitCel(cels[frame], befores[frame]);
+  } else commitCel(cels[frame], befores[frame], { label: title });
 }
+function runFx(id) {
+  const fx = EFFECTS.find(x => x.id === id);
+  effect(fx.name, fx.fields ?? [], (c, v) => {
+    const out = fx.fn(c.slice(), doc.w, doc.h, v, { fg: color, bg });
+    for (let i = 0; i < c.length; i++) if (C.inRect(sel, i % doc.w, (i / doc.w) | 0)) c[i] = out[i];
+  });
+}
+{ // menu entries for every effect, by group; a few need the palette or picker and live in ACTIONS
+  const btn = (attr, name) => `<button ${attr}>${icon('wand')}${name}</button>`, groups = {};
+  for (const x of EFFECTS) (groups[x.group] ??= []).push([x.name, btn(`data-fx="${x.id}"`, x.name + (x.fields ? '…' : ''))]);
+  groups.Adjust.push(['Replace color', btn('data-do="replace"', 'Replace color…')], ['Snap to palette', btn('data-do="quantize"', 'Snap to palette…')]);
+  groups.Object.push(['Outline', btn('data-do="outline"', 'Outline…')]);
+  const html = g => groups[g].sort((a, b) => a[0].localeCompare(b[0])).map(x => x[1]).join('');
+  $('#fx-Adjust').innerHTML = html('Adjust');
+  $('#fxGroups').innerHTML = `<div class="msec">${btn('data-do="repeatFx"', 'Repeat last effect')}</div>`
+    + Object.keys(groups).filter(g => g !== 'Adjust').map(g => `<h4>${g}</h4><div class="msec">${html(g)}</div>`).join('');
+}
+function menuTab(t) {
+  document.querySelectorAll('[data-tab]').forEach(b => b.classList.toggle('on', b.dataset.tab === t));
+  document.querySelectorAll('[data-sec]').forEach(s => { s.hidden = s.dataset.sec !== t; });
+}
+$('#menuTabs').addEventListener('click', e => { const t = e.target.closest('[data-tab]')?.dataset.tab; if (t) menuTab(t); });
+menuTab('file');
 
 // ---------- palettes ----------
 
 function setPalette(p, msg) {
-  structural(() => { doc.palette = [...p]; });
+  structural(() => { doc.palette = [...p]; }, 'Palette');
   if (msg) toast(msg);
 }
 function renderPresets() {
@@ -1062,11 +1585,13 @@ async function saveFiles(files) {
 }
 const saveFile = (name, blob) => saveFiles([{ name, blob }]);
 
-function pngBlob(px, w, h, s = 1) {
+function pngBlob(px, w, h, s = 1, type = 'image/png', q) {
   const c = document.createElement('canvas');
   c.width = w * s; c.height = h * s;
-  c.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(C.scalePx(px, w, h, s).buffer), w * s, h * s), 0, 0);
-  return new Promise(res => c.toBlob(res, 'image/png'));
+  const x = c.getContext('2d');
+  x.putImageData(new ImageData(new Uint8ClampedArray(C.scalePx(px, w, h, s).buffer), w * s, h * s), 0, 0);
+  if (type === 'image/jpeg') { x.globalCompositeOperation = 'destination-over'; x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); } // no transparency in JPEG
+  return new Promise(res => c.toBlob(res, type, q));
 }
 // Biggest whole scale that keeps the output under ~4096px.
 const maxScale = (w, h) => clamp(Math.floor(4096 / Math.max(w, h)), 1, 32);
@@ -1090,7 +1615,7 @@ const layerMove = d => structural(() => { if (C.moveLayer(doc, layer, layer + d)
 const frameMove = d => structural(() => { stopPlay(); if (C.moveFrame(doc, frame, frame + d) === false) return false; frame += d; });
 
 const ACTIONS = {
-  undo, redo, selectAll, deselect, clear: clearSelection, copy, paste,
+  undo, redo, selectAll, deselect, clear: clearSelection, copy: () => copy(), paste,
   cut: () => { if (editable()) { copy(); clearSelection(); } },
   invertSel: () => { sel = sel ? C.invertSel(sel, doc.w, doc.h) : null; if (!sel) toast('Nothing selected'); draw(); },
   fillSel: () => editCel(c => C.mapPixels(c, doc.w, doc.h, sel, v => C.over(v, color))),
@@ -1122,10 +1647,14 @@ const ACTIONS = {
     resizeDoc(() => C.resizeCanvas(doc, v.w, v.h, Math.floor((v.w - doc.w) * ax), Math.floor((v.h - doc.h) * ay)), v.w, v.h);
   },
   scaleSprite: async () => {
-    const v = await form('Scale sprite (nearest neighbour)', [{ k: 'p', label: 'Percent', value: 200, min: 1, max: 3200 }]);
-    if (!v) return;
-    const w = Math.round(doc.w * v.p / 100), h = Math.round(doc.h * v.p / 100);
-    resizeDoc(() => C.scaleDoc(doc, w, h), w, h);
+    const v = await form('Resize', [{ k: 'p', label: 'Percent', value: 100, min: 1, max: 3200 }, { k: 'w', label: 'Width', value: doc.w, min: 1, max: C.MAX }, { k: 'h', label: 'Height', value: doc.h, min: 1, max: C.MAX },
+      { k: 'keep', label: 'Keep proportions', type: 'check', value: true }, { k: 'm', label: 'Method', type: 'select', value: 'near', options: [['near', 'Sharp pixels'], ['smooth', 'Smooth']] }], (v, k, set) => {
+      if (k === 'p') { set('w', Math.max(1, Math.round(doc.w * v.p / 100))); set('h', Math.max(1, Math.round(doc.h * v.p / 100))); }
+      if (v.keep && (k === 'w' || k === 'keep')) set('h', Math.max(1, Math.round(v.w * doc.h / doc.w)));
+      if (v.keep && k === 'h') set('w', Math.max(1, Math.round(v.h * doc.w / doc.h)));
+      if (k === 'w' || k === 'h') set('p', Math.round((k === 'w' ? v.w / doc.w : v.h / doc.h) * 100));
+    });
+    if (v && (v.w !== doc.w || v.h !== doc.h)) resizeDoc(() => (v.m === 'smooth' ? C.resampleDoc : C.scaleDoc)(doc, v.w, v.h), v.w, v.h);
   },
   cropSel: () => { if (!sel) return toast('Select something first'); const r = sel; resizeDoc(() => C.cropDoc(doc, r), r.w, r.h); },
   trim: () => { const r = C.contentBounds(doc); if (!r) return toast('Sprite is empty'); if (r.w === doc.w && r.h === doc.h) return toast('Nothing to trim'); resizeDoc(() => C.cropDoc(doc, r), r.w, r.h); },
@@ -1136,19 +1665,40 @@ const ACTIONS = {
 
   outline: () => effect('Outline', [{ k: 'c', label: 'Color', type: 'color', value: C.u32ToHex(color) }, { k: 'diag', label: 'Include corners', type: 'check', value: false }],
     (c, v) => C.outline(c, doc.w, doc.h, sel, C.hexToU32(v.c), v.diag)),
-  hsv: () => effect('Hue / saturation / value', [{ k: 'h', label: 'Hue', type: 'range', min: -180, max: 180, value: 0 },
-    { k: 's', label: 'Saturation', type: 'range', min: -100, max: 100, value: 0 }, { k: 'v', label: 'Value', type: 'range', min: -100, max: 100, value: 0 }],
-  (c, v) => C.adjustHsv(c, doc.w, doc.h, sel, v.h, v.s, v.v)),
   replace: () => effect('Replace color', [{ k: 'a', label: 'Find', type: 'color', value: C.u32ToHex(color) }, { k: 'b', label: 'Replace with', type: 'color', value: C.u32ToHex(bg) },
     { k: 't', label: 'Tolerance', type: 'range', min: 0, max: 128, value: 0 }], (c, v) => C.replaceColor(c, doc.w, doc.h, sel, C.hexToU32(v.a), C.hexToU32(v.b), v.t)),
   quantize: () => effect('Snap to palette', [{ k: 'd', label: 'Ordered dithering', type: 'check', value: false }], (c, v) => C.quantize(c, doc.w, doc.h, sel, doc.palette, v.d)),
-  desaturate: () => effect('Desaturate', [], c => C.adjustHsv(c, doc.w, doc.h, sel, 0, -100, 0)),
-  invert: () => effect('Invert colors', [], c => C.invertColors(c, doc.w, doc.h, sel)),
+  repeatFx: () => lastFx ? effect(lastFx.title, [], lastFx.apply, lastFx.v) : toast('No effect used yet'),
+  rotZoom: async () => {
+    if (!editable()) return;
+    const c = cel(), before = c.slice(), s0 = sel, b = sel ?? { x: 0, y: 0, w: doc.w, h: doc.h };
+    const run = v => { const ns = C.xform(before, doc.w, doc.h, s0, C.matAbout(b.x + b.w / 2, b.y + b.h / 2, v.a, v.z / 100), c); if (s0) sel = ns; draw(); };
+    const v = await form('Rotate / zoom', [{ k: 'a', label: 'Angle', type: 'range', min: -180, max: 180, value: 0 }, { k: 'z', label: 'Zoom %', type: 'range', min: 10, max: 400, value: 100 }], run);
+    if (!v) { c.set(before); sel = s0; return draw(); }
+    run(v);
+    commitCel(c, before, { label: 'Rotate / zoom', s0, s1: sel });
+  },
+  rotCanvas180: () => { sel = null; structural(() => { C.flipDoc(doc, 'h'); C.flipDoc(doc, 'v'); }); },
+  flatten: () => structural(() => { if (C.flattenDoc(doc) === false) return false; layer = 0; }),
+  copyMerged: () => copy(C.composite(doc, frame)),
+  pasteNew: async () => {
+    if (!clipboard) return toast('Nothing to paste yet');
+    const { w, h, px } = clipboard, d = C.newDoc(w, h, [...doc.palette]);
+    d.frames[0][0].set(px);
+    clearTimeout(saveTimer);
+    await save();
+    createProject(d, untitled());
+  },
+  cloneReset: () => { cloneSrc = cloneOff = null; toast('Tap the spot to copy from'); draw(); },
 
   save: () => saveFile(`${fileBase()}.respite`, new Blob([C.toJSON(doc)], { type: 'application/json' })),
   exportPng: async () => {
-    const v = await form('Export frame PNG', [scaleField(doc.w, doc.h)]);
-    if (v) { opt.exportScale = v.s; saveOpt(); saveFile(`${fileBase()}-frame${frame + 1}.png`, await pngBlob(C.composite(doc, frame), doc.w, doc.h, v.s)); }
+    const v = await form('Export frame', [scaleField(doc.w, doc.h), { k: 't', label: 'Format', type: 'select', value: 'png', options: [['png', 'PNG'], ['jpeg', 'JPEG (no transparency)'], ['webp', 'WebP']] },
+      { k: 'q', label: 'Quality (JPEG, WebP)', type: 'range', min: 10, max: 100, value: 95 }]);
+    if (!v) return;
+    opt.exportScale = v.s; saveOpt();
+    const blob = await pngBlob(C.composite(doc, frame), doc.w, doc.h, v.s, 'image/' + v.t, v.q / 100);
+    saveFile(`${fileBase()}-frame${frame + 1}.${blob.type.split('/')[1].replace('jpeg', 'jpg')}`, blob); // the browser may fall back to PNG
   },
   exportFrames: async () => {
     const v = await form(`Export ${doc.frames.length} frames as PNGs`, [scaleField(doc.w, doc.h)]);
@@ -1201,19 +1751,24 @@ const ACTIONS = {
   closeMenu: () => $('#menu').close(),
   keys: () => { renderKeys(); $('#keys').showModal(); },
   closeKeys: () => $('#keys').close(),
-  resetLayout: () => {
-    layout = {};
-    try { localStorage.removeItem('respite.panels'); } catch { /* nothing stored */ }
-    applyLayout();
-    fit();
-  },
+  layouts: () => { renderLayouts(); $('#layouts').showModal(); },
+  closeLayouts: () => $('#layouts').close(),
+  laySave: async () => { const n = (await ask('Name this layout', `Layout ${Object.keys(opt.layouts).length + 1}`))?.trim().slice(0, 40); if (n) { storeLayout(n); toast(`Saved ${n}`); } },
+  resetLayout: () => loadLayout(opt.preset),
+  focus: () => setFocus(!document.body.classList.contains('focus')),
 };
 
+// The menu's wording (or the button's tooltip) doubles as the history label.
+function run(name) {
+  const b = $(`#menu [data-do="${name}"]`), t = b?.textContent || $(`[data-do="${name}"]`)?.title.replace(/ \(.*/, '');
+  doing = t?.trim().replace('…', '') || 'Edit';
+  return ACTIONS[name]();
+}
 document.addEventListener('click', e => {
-  const b = e.target.closest('[data-do]');
-  if (!b || !ACTIONS[b.dataset.do]) return;
+  const b = e.target.closest('[data-do], [data-fx]');
+  if (!b) return;
   b.closest('#menu, #palettes')?.close(); // menu items act on what's behind the menu
-  ACTIONS[b.dataset.do]();
+  if (b.dataset.fx) runFx(b.dataset.fx); else run(b.dataset.do);
 });
 $('#menuBtn').onclick = ACTIONS.menu;
 
@@ -1242,9 +1797,9 @@ $('#layerOpacity').oninput = e => {
   $('#layerOpacityOut').textContent = Math.round(e.target.value / 2.55) + '%';
   draw();
 };
-$('#layerOpacity').onchange = () => { if (propsBefore) { hist.push({ before: propsBefore, after: C.cloneDoc(doc) }); propsBefore = null; changed(); } };
+$('#layerOpacity').onchange = () => { if (propsBefore) { hist.push({ before: propsBefore, after: C.cloneDoc(doc), label: 'Layer opacity' }); propsBefore = null; changed(); } };
 $('#layerBlend').innerHTML = C.BLENDS.map(b => `<option>${b}</option>`).join('');
-$('#layerBlend').onchange = e => structural(() => { doc.layers[layer].blend = e.target.value; });
+$('#layerBlend').onchange = e => structural(() => { doc.layers[layer].blend = e.target.value; }, 'Blend mode');
 
 $('#frames').addEventListener('click', e => {
   const f = e.target.closest('[data-f]')?.dataset.f;
@@ -1293,35 +1848,36 @@ const KEYS = [
   ['Ctrl+Z / Ctrl+Y', 'Undo / redo'], ['2 / 3 finger tap', 'Undo / redo'], ['Pinch, 2 fingers', 'Zoom and pan'],
   ['Space + drag, middle drag', 'Pan'], ['Wheel, + / -', 'Zoom'], ['0', 'Fit on screen'],
   ['Alt + click, right click, pen button', 'Eyedropper'], ['Pen eraser end', 'Erase'],
-  ['Shift (line, rect, ellipse)', 'Snap to 45° / square'], ['Shift / Alt (selections)', 'Add / subtract'],
+  ['Shift (line, curve, shapes)', 'Snap to 45° / square'], ['Shift (move handles)', 'Keep proportions / turn in 15° steps'], ['Alt (clone stamp)', 'Pick the source'], ['Shift / Alt (selections)', 'Add / subtract'],
   ['Ctrl+A / Ctrl+D / Esc', 'Select all / deselect'], ['Ctrl+Shift+I', 'Invert selection'],
   ['Ctrl+C / X / V', 'Copy / cut / paste as layer'], ['Del', 'Clear selection'], ['Arrows', 'Nudge selection or layer'],
   ['Shift+H / Shift+V', 'Flip'], ['R / Shift+R', 'Rotate 90° CW / CCW'],
   ['X', 'Swap FG / BG'], ['[ / ]', 'Brush size'], ['T', 'Tile mode'], ['Shift+G', 'Pixel grid'],
-  ['Enter', 'Play / stop'], [', / .', 'Previous / next frame'],
+  ['Tab', 'Focus mode: hide all panels'], ['Double-tap a panel title', 'Collapse it'], ['Ctrl+F', 'Repeat last effect'], ['Ctrl+Shift+C', 'Copy all layers'], ['Enter', 'Play / stop'], [', / .', 'Previous / next frame'],
 ];
 const renderKeys = () => { $('#keyTable').innerHTML = KEYS.map(([k, d]) => `<tr><td>${esc(k)}</td><td>${esc(d)}</td></tr>`).join(''); };
 
 addEventListener('keydown', e => {
-  if (e.target.matches('input, select') || document.querySelector('dialog[open]') || !home.hidden) return;
+  if (e.target.matches('input, select, textarea') || document.querySelector('dialog[open]') || !home.hidden) return;
   const k = e.key.toLowerCase(), mod_ = e.ctrlKey || e.metaKey;
   if ((k === 'enter' || k === ' ') && e.target.closest?.('button')) e.preventDefault(); // shortcut, not "press the last button clicked"
   if (mod_) {
-    const act = { z: e.shiftKey ? 'redo' : 'undo', y: 'redo', a: 'selectAll', d: 'deselect', c: 'copy', x: 'cut', v: 'paste', i: e.shiftKey && 'invertSel', s: 'save' }[k];
-    if (act) { e.preventDefault(); ACTIONS[act](); }
+    const act = { z: e.shiftKey ? 'redo' : 'undo', y: 'redo', a: 'selectAll', d: 'deselect', c: e.shiftKey ? 'copyMerged' : 'copy', f: 'repeatFx', x: 'cut', v: 'paste', i: e.shiftKey && 'invertSel', s: 'save' }[k];
+    if (act) { e.preventDefault(); run(act); }
     return;
   }
+  if (k === 'tab') { e.preventDefault(); return run('focus'); }
   if (k === ' ') { spaceDown = true; e.preventDefault(); return; }
   const arrows = { arrowleft: [-1, 0], arrowright: [1, 0], arrowup: [0, -1], arrowdown: [0, 1] }[k];
   if (arrows) { e.preventDefault(); const m = e.shiftKey ? 8 : 1; return nudge(arrows[0] * m, arrows[1] * m); }
-  if (e.shiftKey && k === 'h') return ACTIONS.flipH();
-  if (e.shiftKey && k === 'v') return ACTIONS.flipV();
+  if (e.shiftKey && k === 'h') return run('flipH');
+  if (e.shiftKey && k === 'v') return run('flipV');
   if (e.shiftKey && k === 'g') return setOpt('grid', !opt.grid);
-  if (k === 'r') return e.shiftKey ? ACTIONS.rotCCW() : ACTIONS.rotCW();
+  if (k === 'r') return run(e.shiftKey ? 'rotCCW' : 'rotCW');
   const t = TOOLS.find(x => x[1].toLowerCase() === k);
   if (t) return setTool(t[0]);
   if (k === 'escape') deselect();
-  else if (k === 'delete' || k === 'backspace') clearSelection();
+  else if (k === 'delete' || k === 'backspace') run('clear');
   else if (k === 'x') swap();
   else if (k === 't') setOpt('tile', !opt.tile);
   else if (k === 'enter') playing ? stopPlay() : startPlay();
@@ -1422,12 +1978,13 @@ function enterEditor(p, d) {
   hist.undos.length = hist.redos.length = 0;
   frame = layer = 0;
   sel = null;
-  stroke = null;
+  stroke = bend = lift = cloneSrc = cloneOff = null;
+  const fromHome = !home.hidden;
   home.hidden = true;
   $('#projName').textContent = p.name;
   dims = doc.w + 'x' + doc.h;
   renderPanels(); syncColor(); fit();
-  history.pushState({ editor: true }, ''); // Android back / browser back returns to the projects
+  if (fromHome) history.pushState({ editor: true }, ''); // Android back / browser back returns to the projects
 }
 
 async function createProject(d, name) {
@@ -1508,14 +2065,13 @@ $('#file').onchange = async e => {
       return setPalette(p, `Imported ${p.length} colors`);
     }
     if (fileMode === 'layer') {
-      if (!editable()) return;
       const { px, w, h } = await imagePixels(f, 8192);
       structural(() => {
         C.addLayer(doc, ++layer);
         doc.layers[layer].name = nameFromFile(f).slice(0, 64);
         const c = cel();
         for (let y = 0; y < Math.min(h, doc.h); y++) for (let x = 0; x < Math.min(w, doc.w); x++) c[y * doc.w + x] = px[y * w + x];
-      });
+      }, 'Import image');
       if (w > doc.w || h > doc.h) toast('Image was bigger than the canvas: cropped');
       return;
     }
@@ -1549,6 +2105,8 @@ renderPanels();
 showHome(); // the project list fills in once IndexedDB answers
 // Panel heights depend on the pixel font, but don't hang the UI on it.
 await Promise.race([document.fonts.ready, new Promise(r => setTimeout(r, 800))]);
+ready = true;
+syncLayoutOpts();
 applyLayout();
 fit();
 document.body.classList.add('ready');

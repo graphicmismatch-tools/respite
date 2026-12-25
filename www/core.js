@@ -153,12 +153,19 @@ export function over(dst, src) {
   return rgba(ch(0), ch(8), ch(16), Math.round(oa * 255));
 }
 
-export const BLENDS = ['normal', 'multiply', 'screen', 'overlay', 'darken', 'lighten', 'add', 'subtract', 'difference'];
+export const BLENDS = ['normal', 'multiply', 'screen', 'overlay', 'darken', 'lighten', 'add', 'subtract', 'difference',
+  'color burn', 'color dodge', 'reflect', 'glow', 'negation', 'xor'];
 const blendFn = {
   multiply: (d, s) => d * s / 255, screen: (d, s) => 255 - (255 - d) * (255 - s) / 255,
   overlay: (d, s) => d < 128 ? 2 * d * s / 255 : 255 - 2 * (255 - d) * (255 - s) / 255,
   darken: Math.min, lighten: Math.max, add: (d, s) => Math.min(255, d + s), subtract: (d, s) => Math.max(0, d - s),
   difference: (d, s) => Math.abs(d - s),
+  'color burn': (d, s) => s ? Math.max(0, 255 - (255 - d) * 255 / s) : 0,
+  'color dodge': (d, s) => s === 255 ? 255 : Math.min(255, d * 255 / (255 - s)),
+  reflect: (d, s) => s === 255 ? 255 : Math.min(255, d * d / (255 - s)),
+  glow: (d, s) => d === 255 ? 255 : Math.min(255, s * s / (255 - d)),
+  negation: (d, s) => 255 - Math.abs(255 - d - s),
+  xor: (d, s) => d ^ s,
 };
 // A layer pixel onto what's below it. Over a partly transparent backdrop the blend fades back to plain src.
 export function blend(dst, src, mode = 'normal', opacity = 255) {
@@ -210,6 +217,12 @@ export function mergeDown(d, l) {
   }
   removeLayer(d, l);
 }
+// Everything visible baked into a single layer.
+export function flattenDoc(d) {
+  if (d.layers.length < 2) return false;
+  d.frames = d.frames.map((_, f) => [composite(d, f)]);
+  d.layers = [newLayer('Flattened')];
+}
 // src = index of frame to duplicate, or null for an empty frame.
 export function addFrame(d, at, src = null) {
   d.frames.splice(at, 0, src == null ? d.layers.map(() => new Uint32Array(d.w * d.h)) : d.frames[src].map(c => c.slice()));
@@ -246,6 +259,31 @@ export const rotateDoc = (d, cw) => { const { w, h } = d; remapDoc(d, h, w, cw ?
 export const resizeCanvas = (d, nw, nh, ox, oy) => remapDoc(d, nw, nh, (x, y) => [x - ox, y - oy]);
 export const cropDoc = (d, r) => resizeCanvas(d, r.w, r.h, -r.x, -r.y);
 export const scaleDoc = (d, nw, nh) => { const { w, h } = d; remapDoc(d, nw, nh, (x, y) => [Math.floor(x * w / nw), Math.floor(y * h / nh)]); };
+
+// Resample to nw x nh with blending: bilinear going up, area average going down. Works in premultiplied alpha.
+export function resamplePx(px, w, h, nw, nh) {
+  const axis = (n, m) => Array.from({ length: m }, (_, i) => { // [source index, weight] list per output position
+    const k = n / m, out = [];
+    if (k > 1) { for (let j = Math.floor(i * k); j < Math.min(n, (i + 1) * k); j++) out.push([j, Math.min(j + 1, (i + 1) * k) - Math.max(j, i * k)]); return out; }
+    const c = (i + 0.5) * k - 0.5, j = Math.floor(c), t = c - j;
+    return [[clamp(j, 0, n - 1), 1 - t], [clamp(j + 1, 0, n - 1), t]];
+  });
+  const X = axis(w, nw), Y = axis(h, nh), out = new Uint32Array(nw * nh);
+  for (let y = 0; y < nh; y++) for (let x = 0; x < nw; x++) {
+    let r = 0, g = 0, b = 0, a = 0, n = 0;
+    for (const [sy, wy] of Y[y]) for (const [sx, wx] of X[x]) {
+      const c = px[sy * w + sx], q = wx * wy, ca = (c >>> 24) * q;
+      n += q; a += ca; r += (c & 255) * ca; g += (c >> 8 & 255) * ca; b += (c >> 16 & 255) * ca;
+    }
+    if (Math.round(a / n)) out[y * nw + x] = rgba(Math.round(r / a), Math.round(g / a), Math.round(b / a), Math.round(a / n));
+  }
+  return out;
+}
+export function resampleDoc(d, nw, nh) {
+  const { w, h } = d;
+  d.frames = d.frames.map(f => f.map(c => resamplePx(c, w, h, nw, nh)));
+  d.w = nw; d.h = nh;
+}
 
 // Bounding box of every non-transparent pixel in the sprite, or null if it's empty.
 export function contentBounds(d) {
@@ -298,6 +336,70 @@ export function ellipse(x0, y0, x1, y1, plot, filled = false) {
   while (y0 - y1 <= b) {
     plot(x0 - 1, y0); plot(x1 + 1, y0++);
     plot(x0 - 1, y1); plot(x1 + 1, y1--);
+  }
+}
+
+// Even-odd filled or outlined polygon through pts (integer pixel coords). The outline is always drawn.
+export function polygon(pts, plot, filled = false) {
+  const n = pts.length;
+  for (let i = 0; i < n; i++) line(pts[i].x, pts[i].y, pts[(i + 1) % n].x, pts[(i + 1) % n].y, plot);
+  if (!filled) return;
+  const ys = pts.map(p => p.y);
+  for (let y = Math.min(...ys); y <= Math.max(...ys); y++) {
+    const xs = [];
+    for (let i = 0, j = n - 1; i < n; j = i++) {
+      const a = pts[i], b = pts[j];
+      if ((a.y > y) !== (b.y > y)) xs.push(a.x + (y - a.y) * (b.x - a.x) / (b.y - a.y));
+    }
+    xs.sort((a, b) => a - b);
+    for (let k = 0; k + 1 < xs.length; k += 2) for (let x = Math.ceil(xs[k]); x <= Math.floor(xs[k + 1]); x++) plot(x, y);
+  }
+}
+
+const ngon = (n, turn = -90) => Array.from({ length: n }, (_, i) => { const a = (turn + i * 360 / n) * Math.PI / 180; return [Math.cos(a), Math.sin(a)]; });
+const star = (n, inner) => Array.from({ length: n * 2 }, (_, i) => { const a = (-90 + i * 180 / n) * Math.PI / 180, r = i % 2 ? inner : 1; return [Math.cos(a) * r, Math.sin(a) * r]; });
+// Stretch any point list to exactly fill the unit square.
+const unit = pts => {
+  const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]), x0 = Math.min(...xs), y0 = Math.min(...ys), w = Math.max(...xs) - x0, h = Math.max(...ys) - y0;
+  return pts.map(([x, y]) => [(x - x0) / w, (y - y0) / h]);
+};
+export const SHAPES = {
+  'Rounded rectangle': unit([[1, 0], [0, 1], [2, 2], [3, 3]].flatMap((_, q) => Array.from({ length: 6 }, (_, i) => {
+    const a = (q * 90 + i * 18) * Math.PI / 180, cx = q === 0 || q === 3 ? 0.75 : 0.25, cy = q < 2 ? 0.75 : 0.25;
+    return [cx + Math.cos(a) * 0.25, cy + Math.sin(a) * 0.25];
+  }))),
+  'Triangle': [[0.5, 0], [1, 1], [0, 1]],
+  'Right triangle': [[0, 0], [1, 1], [0, 1]],
+  'Diamond': [[0.5, 0], [1, 0.5], [0.5, 1], [0, 0.5]],
+  'Trapezoid': [[0.25, 0], [0.75, 0], [1, 1], [0, 1]],
+  'Parallelogram': [[0.25, 0], [1, 0], [0.75, 1], [0, 1]],
+  'Pentagon': unit(ngon(5)),
+  'Hexagon': unit(ngon(6, 0)),
+  'Octagon': unit(ngon(8, 22.5)),
+  'Star, 4 points': unit(star(4, 0.4)),
+  'Star, 5 points': unit(star(5, 0.42)),
+  'Star, 6 points': unit(star(6, 0.58)),
+  'Arrow': [[0, 0.3], [0.55, 0.3], [0.55, 0], [1, 0.5], [0.55, 1], [0.55, 0.7], [0, 0.7]],
+  'Double arrow': [[0, 0.5], [0.3, 0], [0.3, 0.3], [0.7, 0.3], [0.7, 0], [1, 0.5], [0.7, 1], [0.7, 0.7], [0.3, 0.7], [0.3, 1]],
+  'Heart': unit(Array.from({ length: 40 }, (_, i) => { const t = i * Math.PI / 20; return [16 * Math.sin(t) ** 3, -(13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t))]; })),
+  'Speech bubble': [[0.1, 0], [0.9, 0], [1, 0.1], [1, 0.6], [0.9, 0.7], [0.45, 0.7], [0.2, 1], [0.25, 0.7], [0.1, 0.7], [0, 0.6], [0, 0.1]],
+  'Lightning': unit([[0.6, 0], [0.1, 0.55], [0.45, 0.55], [0.3, 1], [0.9, 0.4], [0.55, 0.4]]),
+  'Cross': [[0.33, 0], [0.67, 0], [0.67, 0.33], [1, 0.33], [1, 0.67], [0.67, 0.67], [0.67, 1], [0.33, 1], [0.33, 0.67], [0, 0.67], [0, 0.33], [0.33, 0.33]],
+  'Check mark': unit([[0, 0.55], [0.18, 0.38], [0.38, 0.6], [0.82, 0.05], [1, 0.22], [0.4, 0.95]]),
+};
+// A named shape stretched over the box x0,y0 - x1,y1. Dragging backwards flips it.
+export const shape = (name, x0, y0, x1, y1, plot, filled) =>
+  polygon(SHAPES[name].map(([u, v]) => ({ x: Math.round(x0 + (x1 - x0) * u), y: Math.round(y0 + (y1 - y0) * v) })), plot, filled);
+
+// Quadratic curve from a to b that passes through `via` at its middle.
+export function curve(a, b, via, plot) {
+  const cx = 2 * via.x - (a.x + b.x) / 2, cy = 2 * via.y - (a.y + b.y) / 2;
+  const n = Math.max(2, Math.ceil(Math.hypot(via.x - a.x, via.y - a.y) + Math.hypot(b.x - via.x, b.y - via.y)));
+  let last = a;
+  for (let i = 1; i <= n; i++) {
+    const t = i / n, u = 1 - t, p = { x: Math.round(u * u * a.x + 2 * u * t * cx + t * t * b.x), y: Math.round(u * u * a.y + 2 * u * t * cy + t * t * b.y) };
+    line(last.x, last.y, p.x, p.y, plot);
+    last = p;
   }
 }
 
@@ -414,6 +516,33 @@ export function shift(src, w, h, r, dx, dy, out = new Uint32Array(src.length)) {
   return out;
 }
 
+// Affine matrices [a, b, c, d, e, f]: x' = a x + c y + e, y' = b x + d y + f.
+export const IDENT = [1, 0, 0, 1, 0, 0];
+export const mul = (m, n) => [m[0] * n[0] + m[2] * n[1], m[1] * n[0] + m[3] * n[1], m[0] * n[2] + m[2] * n[3], m[1] * n[2] + m[3] * n[3],
+  m[0] * n[4] + m[2] * n[5] + m[4], m[1] * n[4] + m[3] * n[5] + m[5]]; // n first, then m
+export const matAbout = (cx, cy, deg, sx = 1, sy = sx) => {
+  const r = deg * Math.PI / 180, c = Math.cos(r), s = Math.sin(r);
+  return mul([1, 0, 0, 1, cx, cy], mul([c * sx, s * sx, -s * sy, c * sy, 0, 0], [1, 0, 0, 1, -cx, -cy]));
+};
+// Lift the selected pixels of src, run them through matrix m (nearest neighbour) and drop them back over what's left.
+// Returns the transformed selection, or null if it ended up empty.
+export function xform(src, W, H, s, m, out) {
+  s ??= { x: 0, y: 0, w: W, h: H };
+  const det = m[0] * m[3] - m[1] * m[2], mask = new Uint8Array(W * H);
+  out.set(src);
+  mapPixels(out, W, H, s, () => 0);
+  if (Math.abs(det) < 1e-9) return null;
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const px = x + 0.5 - m[4], py = y + 0.5 - m[5];
+    const sx = Math.floor((m[3] * px - m[2] * py) / det + 1e-7), sy = Math.floor((m[0] * py - m[1] * px) / det + 1e-7);
+    if (sx < 0 || sy < 0 || sx >= W || sy >= H || !inRect(s, sx, sy)) continue;
+    const k = y * W + x;
+    mask[k] = 1;
+    out[k] = over(out[k], src[sy * W + sx]);
+  }
+  return maskSel(mask, W, H);
+}
+
 // Move the selected pixels of cel through map(u, v) -> [u', v'] (coords inside the selection box), into a
 // nw x nh box with the same centre. For flips and quarter turns. Returns the selection afterwards.
 export function transformSel(cel, W, H, s, map, nw, nh) {
@@ -454,17 +583,25 @@ export const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
 // level 0..16: how many of each 4x4 block are "on".
 export const dithered = (x, y, level) => BAYER[(y & 3) * 4 + (x & 3)] < level;
 
-// Fill the selection (or all) of cel with a c0 -> c1 gradient from (x0, y0) to (x1, y1), over the pixels in before.
-// dither: ordered 2-color dither (pixel-art style) instead of a smooth blend. radial: distance from (x0, y0).
-export function gradient(cel, before, W, H, x0, y0, x1, y1, c0, c1, { radial = false, dither = true, clip = null } = {}) {
-  const dx = x1 - x0, dy = y1 - y0, len2 = dx * dx + dy * dy || 1, len = Math.sqrt(len2);
+// How far along the gradient x,y is (0..1) for a drag from (x0, y0) to (x1, y1).
+export const GRADIENTS = {
+  linear: (x, y, dx, dy, l2) => (x * dx + y * dy) / l2,
+  reflected: (x, y, dx, dy, l2) => Math.abs(x * dx + y * dy) / l2,
+  diamond: (x, y, dx, dy, l2) => (Math.abs(x * dx + y * dy) + Math.abs(x * dy - y * dx)) / l2,
+  radial: (x, y, dx, dy, l2) => Math.sqrt((x * x + y * y) / l2),
+  conical: (x, y, dx, dy) => { const a = Math.abs(Math.atan2(y, x) - Math.atan2(dy, dx)) / Math.PI; return a > 1 ? 2 - a : a; },
+  spiral: (x, y, dx, dy, l2) => { const t = (Math.atan2(y, x) - Math.atan2(dy, dx)) / (2 * Math.PI) + Math.sqrt((x * x + y * y) / l2); return t - Math.floor(t); },
+};
+// Fill the selection (or all) of cel with a c0 -> c1 gradient, over the pixels in before.
+// dither: ordered 2-color dither (pixel-art style) instead of a smooth blend.
+export function gradient(cel, before, W, H, x0, y0, x1, y1, c0, c1, { type = 'linear', dither = true, clip = null } = {}) {
+  const dx = x1 - x0, dy = y1 - y0, l2 = dx * dx + dy * dy || 1, at = GRADIENTS[type] ?? GRADIENTS.linear;
   const A = rgbOf(c0), B = rgbOf(c1), a0 = c0 >>> 24, a1 = c1 >>> 24;
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
     if (!inRect(clip, x, y)) continue;
-    const t = clamp(radial ? Math.hypot(x - x0, y - y0) / len : ((x - x0) * dx + (y - y0) * dy) / len2, 0, 1);
-    let c;
-    if (dither) c = t * 16 > BAYER[(y & 3) * 4 + (x & 3)] + 0.5 ? c1 : c0;
-    else c = rgba(...A.map((v, k) => Math.round(v + (B[k] - v) * t)), Math.round(a0 + (a1 - a0) * t));
+    const t = clamp(at(x - x0, y - y0, dx, dy, l2), 0, 1);
+    const c = dither ? (t * 16 > BAYER[(y & 3) * 4 + (x & 3)] + 0.5 ? c1 : c0)
+      : rgba(...A.map((v, k) => Math.round(v + (B[k] - v) * t)), Math.round(a0 + (a1 - a0) * t));
     cel[y * W + x] = over(before[y * W + x], c);
   }
 }
@@ -485,11 +622,11 @@ export function adjustHsv(cel, W, H, s, dh, ds, dv) {
     return rgba(...hsvToRgb(h + dh, ns, nv), c >>> 24);
   });
 }
-export function replaceColor(cel, W, H, s, from, to, tol = 0) {
-  const F = rgbOf(from), fa = from >>> 24;
-  const near = c => c === from || (!!(c >>> 24) && !!fa && Math.abs((c >>> 24) - fa) <= tol && rgbOf(c).every((v, k) => Math.abs(v - F[k]) <= tol));
-  mapPixels(cel, W, H, s, c => near(c) ? to : c);
+export function near(c, d, tol) {
+  return c === d || (!!(c >>> 24) && !!(d >>> 24) && Math.abs((c >>> 24) - (d >>> 24)) <= tol
+    && [0, 8, 16].every(k => Math.abs((c >> k & 255) - (d >> k & 255)) <= tol));
 }
+export const replaceColor = (cel, W, H, s, from, to, tol = 0) => mapPixels(cel, W, H, s, c => near(c, from, tol) ? to : c);
 // A 1px outline of color around everything opaque, drawn on transparent pixels. diag: 8-way instead of 4-way.
 export function outline(cel, W, H, s, color, diag = false) {
   const src = cel.slice(), N = diag ? [[-1, 0], [1, 0], [0, -1], [0, 1], [-1, -1], [1, -1], [-1, 1], [1, 1]] : [[-1, 0], [1, 0], [0, -1], [0, 1]];

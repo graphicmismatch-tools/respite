@@ -3,19 +3,23 @@
 A weird little Aseprite-style pixel art editor for Android tablets (and anything with a browser).
 
 - Project manager home screen: thumbnails, rename, duplicate, delete, autosave
-- 16 tools: pencil, eraser, fill (tolerance, contiguous or global), dithered/smooth linear & radial gradients, line, rectangle,
-  ellipse (outline or filled, Shift to constrain), eyedropper, spray, dither brush, palette shading, move, rectangle/lasso/magic-wand
-  selections (replace, add, subtract, intersect), pan
+- 23 tools: pencil, eraser, fill (tolerance, contiguous or global), gradients (linear, reflected, diamond, radial, conical, spiral; dithered or smooth),
+  line, bendable curve, rectangle, ellipse, 19 more shapes (outline, filled or both), text, eyedropper, spray, dither brush, palette shading,
+  clone stamp, recolor, rectangle/ellipse/lasso/magic-wand selections (replace, add, subtract, intersect), move selection outline, pan
+- Move tool with stretch and rotate handles that always work from the original pixels, so repeated transforms don't degrade them
 - Square or round brushes up to 32px, pixel-perfect strokes, mirror symmetry on either axis, tile mode for seamless textures
 - Pen pressure (size and/or opacity, adjustable curve), palm rejection, fingers and passive styluses welcome
-- Layers with opacity, 9 blend modes, lock, duplicate and merge down; frames with tinted multi-frame onion skin, loop or ping-pong playback
-- Cut/copy/paste (as a new layer), flip and rotate selections, canvas size, scale, crop, trim, flip/rotate canvas
-- Effects with live preview, per frame or across the animation: outline, hue/saturation/value, replace color, snap to palette (with dithering), desaturate, invert
+- Layers with opacity, 15 blend modes, lock, duplicate and merge down; frames with tinted multi-frame onion skin, loop or ping-pong playback
+- Cut/copy/paste (as a new layer), flip and rotate selections, copy merged, paste as new sprite, canvas size, resize (sharp or smooth), crop, trim, flatten, flip/rotate canvas
+- 50 adjustments and effects with live preview, inside the selection, per frame or across the animation: curves, levels, hue/saturation, posterize,
+  blurs, distortions, noise, clouds, fractals, emboss, drop shadow, outline, snap to palette and more; Ctrl+F repeats the last one
+- History panel: tap any step to go back or forward to it
 - Palette library (PICO-8, Sweetie 16, DawnBringer 16/32, Endesga 32, Game Boy and more), import/export .gpl/.pal/.hex, palette from sprite or image,
   sorting, FG→BG ramps and hue-shifted shade ramps, recent colors
 - Aseprite-style color picker with FG/BG, HSV/RGB sliders
-- Floating, resizable panels on tablets (plus a live preview window); docked panels on phones
-- Import PNGs, spritesheets and images as layers; export frames, all frames, spritesheet grids and animated GIFs at any scale
+- Layouts: floating, resizable panels that snap together, six presets (including left-handed and animation), save your own, panel size and opacity,
+  lock, focus mode (Tab). On phones the panels dock under the canvas: reorder or hide them and drag the divider
+- Import PNGs, spritesheets and images as layers; export frames (PNG, JPEG, WebP), all frames, spritesheet grids and animated GIFs at any scale
 - Keyboard shortcuts for everything (menu → Shortcuts & gestures)
 Plain HTML/Canvas/JS in `www/`, no build step. Wrapped for Android with [Capacitor](https://capacitorjs.com).
 

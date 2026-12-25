@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import * as C from './www/core.js';
+import { EFFECTS, curveTable } from './www/effects.js';
 
 const red = C.rgba(255, 0, 0), blue = C.rgba(0, 0, 255);
 
@@ -282,5 +283,93 @@ if (process.env.GIF_OUT) (await import('node:fs')).writeFileSync(process.env.GIF
 // old projects (no opacity/blend/lock) load with defaults
 const old = C.fromJSON(JSON.stringify({ w: 1, h: 1, layers: [{ name: 'a', visible: true }], frames: [['AAAAAA==']] }));
 assert.deepEqual(old.layers[0], { name: 'a', visible: true, locked: false, opacity: 255, blend: 'normal' });
+
+// blend modes: known values on opaque pixels
+const g1 = v => C.rgba(v, v, v), bl = (m, d, s) => C.blend(g1(d), g1(s), m, 255) & 255;
+assert.equal(bl('color burn', 128, 0), 0); assert.equal(bl('color burn', 255, 100), 255);
+assert.equal(bl('color dodge', 100, 255), 255); assert.equal(bl('color dodge', 0, 100), 0);
+assert.equal(bl('reflect', 0, 100), 0); assert.equal(bl('glow', 100, 0), 0);
+assert.equal(bl('negation', 255, 255), 0); assert.equal(bl('negation', 0, 255), 255); assert.equal(bl('xor', 170, 255), 85);
+
+// flatten keeps the picture
+{
+  const d = C.newDoc(2, 1); C.addLayer(d, 1); d.frames[0][0].set([red, red]); d.frames[0][1].set([blue, 0]);
+  const was = C.composite(d, 0); C.flattenDoc(d);
+  assert.equal(d.layers.length, 1); assert.deepEqual(d.frames[0][0], was); assert.equal(C.flattenDoc(d), false);
+}
+// smooth resize: a flat color stays flat, halving averages, transparent pixels don't darken
+assert.ok(C.resamplePx(new Uint32Array(9).fill(red), 3, 3, 7, 5).every(c => c === red));
+assert.ok(C.resamplePx(new Uint32Array(49).fill(red), 7, 7, 3, 2).every(c => c === red));
+assert.deepEqual([...C.resamplePx(Uint32Array.of(g1(0), g1(200)), 2, 1, 1, 1)], [g1(100)]);
+assert.deepEqual([...C.resamplePx(Uint32Array.of(red, 0), 2, 1, 1, 1)], [C.withAlpha(red, 128)]);
+
+// shapes: all stay in their box, touch every side of it, and filling covers the outline
+for (const name of Object.keys(C.SHAPES)) {
+  const out = new Set(), full = new Set(), xs = [], ys = [];
+  C.shape(name, 2, 3, 22, 21, (x, y) => { out.add(x + ',' + y); xs.push(x); ys.push(y); }, false);
+  C.shape(name, 2, 3, 22, 21, (x, y) => full.add(x + ',' + y), true);
+  assert.deepEqual([Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)], [2, 22, 3, 21], name);
+  assert.ok([...out].every(k => full.has(k)) && full.size > out.size, name);
+}
+// curve: hits both ends and the bend point, no gaps
+{
+  const p = []; C.curve({ x: 0, y: 0 }, { x: 20, y: 0 }, { x: 10, y: 8 }, (x, y) => p.push([x, y]));
+  assert.deepEqual(p[0], [0, 0]); assert.deepEqual(p.at(-1), [20, 0]); assert.ok(p.some(q => q[0] === 10 && q[1] === 8));
+  assert.ok(p.every((q, i) => !i || Math.max(Math.abs(q[0] - p[i - 1][0]), Math.abs(q[1] - p[i - 1][1])) <= 1));
+}
+// affine transform: identity, exact quarter turn, whole-pixel move, doubling; what's underneath the lifted pixels is cleared
+{
+  const src = new Uint32Array(64), o = new Uint32Array(64), box = { x: 2, y: 2, w: 2, h: 2 };
+  src[2 * 8 + 2] = red; src[2 * 8 + 3] = blue; src[0] = blue;
+  assert.deepEqual({ ...C.xform(src, 8, 8, box, C.IDENT, o) }, { ...C.maskSel(C.selMask(box, 8, 8), 8, 8) }); assert.deepEqual(o, src);
+  C.xform(src, 8, 8, box, C.matAbout(3, 3, 90), o);
+  assert.equal(o[2 * 8 + 3], red); assert.equal(o[3 * 8 + 3], blue); assert.equal(o[2 * 8 + 2], 0); assert.equal(o[0], blue);
+  C.xform(src, 8, 8, box, [1, 0, 0, 1, 3, 1], o);
+  assert.equal(o[3 * 8 + 5], red); assert.equal(o.filter(c => c).length, 3);
+  const s2 = C.xform(src, 8, 8, box, C.matAbout(2, 2, 0, 2), o);
+  assert.equal(o.filter(c => c === red).length, 4); assert.equal(s2.w, 4);
+  assert.equal(C.xform(src, 8, 8, box, [1, 0, 0, 1, 50, 0], o), null);
+}
+// gradients: each type starts at c0 under the first point; radial, diamond and reflected are symmetric
+for (const type of Object.keys(C.GRADIENTS)) {
+  const o = new Uint32Array(81), at = (x, y) => o[y * 9 + x];
+  C.gradient(o, new Uint32Array(81), 9, 9, 4, 4, 8, 4, g1(0), g1(255), { type, dither: false });
+  assert.equal(at(4, 4), g1(0), type);
+  if (type !== 'spiral' && type !== 'conical') assert.equal(at(8, 4), g1(255), type);
+  if (!['linear', 'spiral', 'conical'].includes(type)) assert.equal(at(2, 4), at(6, 4), type);
+}
+
+// curves: identity, monotone, through its points
+assert.deepEqual(curveTable([[0, 0], [255, 255]]), Array.from({ length: 256 }, (_, i) => i));
+{ const t = curveTable([[0, 0], [100, 180], [255, 255]]); assert.equal(t[100], 180); assert.ok(t.every((v, i) => !i || v >= t[i - 1])); }
+
+// every effect: right size, input untouched, repeatable, no crash on tiny or empty cels, and (at its defaults) actually does something
+{
+  const W = 24, H = 16, src = Uint32Array.from({ length: W * H }, (_, i) => i % 7 ? C.rgba(i * 5 % 200 + 20, i * 11 % 256, i * 3 % 256, i % 5 ? 255 : 120) : 0);
+  const env = { fg: red, bg: blue }, neutral = ['brightness', 'curves', 'exposure', 'hueSat', 'levels', 'temperature', 'redEye', 'autoLevel'];
+  assert.equal(new Set(EFFECTS.map(e => e.id)).size, EFFECTS.length);
+  for (const e of EFFECTS) {
+    const v = Object.fromEntries((e.fields ?? []).map(f => [f.k, f.value])), copy = src.slice(), a = e.fn(src, W, H, v, env);
+    assert.ok(a instanceof Uint32Array && a.length === src.length, e.id);
+    assert.deepEqual(src, copy, e.id + ' changed its input');
+    assert.deepEqual(e.fn(src, W, H, v, env), a, e.id + ' is not repeatable');
+    if (!neutral.includes(e.id)) assert.ok(a.some((c, i) => c !== src[i]), e.id + ' did nothing');
+    e.fn(new Uint32Array(1), 1, 1, v, env); e.fn(new Uint32Array(W * H), W, H, v, env);
+    for (const side of ['min', 'max']) e.fn(src, W, H, Object.fromEntries((e.fields ?? []).map(f => [f.k, f[side] ?? f.value])), env);
+  }
+  const fx = (id, px, v) => [...EFFECTS.find(e => e.id === id).fn(Uint32Array.from(px), px.length, 1, v, env)];
+  for (const id of ['brightness', 'exposure', 'levels', 'temperature']) { // neutral settings change nothing
+    const e = EFFECTS.find(x => x.id === id), v = Object.fromEntries(e.fields.map(f => [f.k, f.value]));
+    assert.deepEqual(e.fn(src, W, H, v, env), src, id);
+  }
+  assert.deepEqual(fx('invert', [g1(10)]), [g1(245)]);
+  assert.deepEqual(fx('threshold', [g1(127), g1(128)], { t: 128 }), [g1(0), g1(255)]);
+  assert.deepEqual(fx('posterize', [g1(10), g1(200)], { n: 2 }), [g1(0), g1(255)]);
+  assert.deepEqual(fx('autoLevel', [g1(50), g1(100)]), [g1(0), g1(255)]);
+  assert.deepEqual(fx('shadow', [red, 0, 0], { x: 1, y: 0, r: 0, o: 100, c: '#000000' }), [red, g1(0), 0]);
+  assert.deepEqual(fx('median', [g1(9), g1(5), g1(200)], { r: 1, p: 50 }).slice(1, 2), [g1(9)]);
+  assert.deepEqual(['0', '100'].map(p => fx('median', [g1(9), g1(5), g1(200)], { r: 1, p: +p })[1]), [g1(5), g1(200)]);
+  assert.deepEqual(fx('pixelate', [g1(0), g1(100)], { s: 2 }), [g1(50), g1(50)]);
+}
 
 console.log('ok');

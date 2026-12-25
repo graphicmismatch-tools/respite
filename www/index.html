@@ -24,7 +24,7 @@
 
   /* chunky buttons that squish when pressed */
   button, select, input { font: inherit; color: inherit; }
-  button { display: inline-grid; place-items: center; grid-auto-flow: column; gap: 8px; min-width: 40px; height: 40px; padding: 0 10px;
+  button { display: inline-grid; place-items: center; grid-auto-flow: column; justify-content: center; gap: 8px; min-width: 40px; height: 40px; padding: 0 10px;
     border: 2px solid var(--ink); border-radius: 8px; background: var(--cream); color: var(--ink); box-shadow: 3px 3px 0 var(--ink);
     cursor: pointer; transition: transform .08s, box-shadow .08s; }
   button:active { transform: translate(3px, 3px); box-shadow: 0 0 0 var(--ink); }
@@ -64,14 +64,18 @@
 
   .panel { position: absolute; pointer-events: auto; display: flex; flex-direction: column; max-width: 100%; max-height: 100%; min-width: 150px;
     background: var(--panel); border: 3px solid var(--ink); border-radius: 12px; box-shadow: 6px 6px 0 var(--ink); }
-  .panel.hidden { display: none; }
+  .panel.hidden, body.focus .panel { display: none; }
+  .panel { opacity: var(--po, 1); } .panel:hover, .panel:focus-within { opacity: 1; }
+  .ph, .pb { zoom: var(--ui, 1); }
+  body.locked .ph { cursor: default; } body.locked .grip { display: none; }
+  #dockGrip { display: none; }
   .ph { display: flex; align-items: center; gap: 6px; padding: 4px 4px 4px 12px; background: var(--c); color: var(--ink);
     border-bottom: 3px solid var(--ink); border-radius: 8px 8px 0 0; cursor: grab; touch-action: none; }
   .ph span { flex: 1; font: 700 15px var(--pixel); text-transform: uppercase; }
   .ph button { min-width: 30px; height: 30px; padding: 0; box-shadow: 2px 2px 0 var(--ink); }
   .ph button svg.i { width: 14px; height: 14px; }
   .pb { padding: 12px; overflow: auto; flex: 1; min-height: 0; display: grid; gap: 10px; align-content: start; }
-  .panel.collapsed .pb, .panel.collapsed .grip { display: none; }
+  .panel.collapsed .pb, .panel.collapsed .grip { display: none !important; }
   /* Layers and Color: controls stay put, only the layer list / palette scrolls (min-height set from JS). */
   .panel.collapsed { min-height: 0 !important; }
   #p-layers .pb, #p-color .pb { display: flex; flex-direction: column; overflow: hidden; }
@@ -83,7 +87,7 @@
   #p-tools { --c: var(--pink); } #p-brush { --c: var(--lime); } #p-color { --c: var(--cyan); }
   #p-layers { --c: var(--yellow); } #p-frames { --c: var(--orange); }
 
-  #tools { display: grid; grid-template-columns: repeat(auto-fill, minmax(40px, 1fr)); gap: 7px; }
+  #tools { display: grid; grid-template-columns: repeat(auto-fill, minmax(36px, 1fr)); gap: 6px; }
   #tools button { height: 38px; min-width: 0; padding: 0; }
 
   #layers { display: grid; gap: 8px; }
@@ -159,27 +163,32 @@
   .proj .meta { font-size: 13px; color: var(--muted); }
   .proj .row button { flex: 1; height: 34px; min-width: 0; box-shadow: 2px 2px 0 var(--ink); }
   .empty { padding: 30px; text-align: center; color: var(--muted); font-size: 17px; }
-  #projName { max-width: 26vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 700; font-size: 16px;
+  #projName { flex: none; max-width: 18vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 700; font-size: 16px;
     padding: 4px 10px; border: 2px dashed var(--muted); border-radius: 8px; cursor: pointer; }
 
   /* Phones and portrait tablets: no side room to float, so the panels dock under the canvas. */
   @media (max-width: 759px), (orientation: portrait) and (max-width: 1099px) {
-    #work { display: grid; grid-template-rows: 1fr 45%; }
+    #work { display: grid; grid-template-rows: 1fr var(--dock, 45%); }
+    body.focus #work { grid-template-rows: 1fr 0; } body.focus #panels, body.focus #dockGrip { display: none; }
+    #dockGrip { display: block; position: absolute; left: 0; right: 0; bottom: calc(var(--dock, 45%) - 12px); height: 24px; z-index: 5; touch-action: none; cursor: ns-resize; }
+    #dockGrip::after { content: ""; display: block; width: 64px; height: 8px; margin: 8px auto; border-radius: 4px; background: var(--muted); border: 2px solid var(--ink); }
     #stage { position: relative; }
     #panels { position: static; pointer-events: auto; overflow-y: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
-      align-items: start; gap: 14px; padding: 12px; border-top: 3px solid var(--ink); }
-    .panel, .panel.hidden { position: static; display: flex; width: auto !important; height: auto !important; }
-    .grip, .ph .close { display: none; }
-    .ph { cursor: default; }
+      grid-auto-rows: max-content; align-items: start; gap: 14px; padding: 12px; border-top: 3px solid var(--ink); }
+    .panel { position: static; width: auto !important; height: auto !important; }
+    .grip { display: none; }
+    .ph { cursor: default; touch-action: auto; }
     #toggles { display: none; }
   }
   @media (max-width: 759px) {
-    .logo { font-size: 20px; }
+    header .logo { display: none; } header { gap: 7px; padding: 8px; } header button { min-width: 38px; padding: 0 8px; } #projName { flex: none; padding: 4px 6px; }
     footer .wide, .fpsLabel { display: none; }
   }
+  @media (max-width: 1100px) { header { gap: 7px; } header .logo { font-size: 20px; } .fpsLabel { display: none; } #fps { width: 60px; } }
   /* tools & options */
-  .qrow { display: grid; grid-template-columns: repeat(auto-fill, minmax(34px, 1fr)); gap: 6px; }
+  .qrow { display: grid; grid-template-columns: repeat(auto-fill, minmax(32px, 1fr)); gap: 4px; }
   .qrow button { min-width: 0; height: 32px; padding: 0; font: 700 11px var(--pixel); box-shadow: 2px 2px 0 var(--ink); }
+  #p-tools .qrow { grid-template-columns: repeat(5, 1fr); } #p-layers .qrow { grid-template-columns: repeat(7, 1fr); }
   .opts { display: grid; gap: 10px; }
   .opts [hidden] { display: none !important; }
   .out { font-family: var(--pixel); font-size: 12px; min-width: 3ch; text-align: right; }
@@ -198,15 +207,18 @@
   #recent button { min-width: 0; width: 20px; height: 18px; padding: 0; border-radius: 4px; box-shadow: 1px 1px 0 var(--ink); border-width: 2px; }
   #recent:empty::before { content: 'recent colors show up here'; font-size: 11px; color: var(--muted); }
   /* preview */
-  #p-preview { --c: var(--violet); }
+  #p-preview { --c: var(--violet); } #p-history { --c: var(--cream); }
   #p-preview .pb { display: flex; flex-direction: column; }
   #pv { flex: 1; min-height: 80px; width: 100%; image-rendering: pixelated; border: 2px solid var(--ink); border-radius: 6px; }
   /* menu & dialogs */
   #menu { width: min(900px, 96vw); max-height: 92dvh; }
   #menu .body { overflow: auto; max-height: calc(92dvh - 44px); }
-  .msecs { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 14px; }
-  .msec { display: grid; gap: 7px; align-content: start; }
-  .msec h4 { font: 700 13px var(--pixel); color: var(--cyan); text-transform: uppercase; }
+  #menuTabs { flex-wrap: wrap; }
+  .msecs { min-height: min(400px, 60dvh); }
+  .msec { display: grid; gap: 7px; align-content: start; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); }
+  [data-sec][hidden] { display: none !important; }
+  #fxGroups { display: grid; gap: 12px; }
+  #fxGroups h4 { font: 700 13px var(--pixel); color: var(--cyan); text-transform: uppercase; }
   .msec button { justify-content: start; height: 36px; font-size: 14px; box-shadow: 2px 2px 0 var(--ink); }
   .msec label { font-size: 13px; }
   #form::backdrop { background: #0d0b1230; }
@@ -235,6 +247,25 @@
   #toast.show { opacity: 1; transform: translate(-50%, 0) rotate(-1deg); }
   #zoombar .sep { width: 2px; height: 24px; background: var(--ink); opacity: .5; }
   @media (max-width: 759px) { #zoom { display: none; } #zoombar { gap: 4px; padding: 5px 7px; } #zoombar button { min-width: 30px; } }
+  /* layouts, history, form extras */
+  #layouts { width: min(620px, 96vw); max-height: 92dvh; }
+  #layouts .body { overflow: auto; max-height: calc(92dvh - 44px); }
+  .layGrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 8px; font-size: 13px; }
+  .layGrid > button { height: auto; padding: 6px; grid-auto-flow: row; gap: 5px; background: var(--well); color: var(--text); }
+  .layGrid > button.on { outline: 3px solid var(--lime); transform: none; }
+  .layGrid svg.mini { width: 100%; height: 60px; background: var(--bg); border-radius: 5px; }
+  .laySlot { display: grid; gap: 4px; }
+  .laySlot > button { height: auto; padding: 6px; grid-auto-flow: row; gap: 5px; background: var(--well); color: var(--text); }
+  .laySlot svg.mini { width: 110px; height: 55px; background: var(--bg); border-radius: 5px; }
+  .laySlot .row { flex-wrap: nowrap; gap: 4px; } .laySlot .row button { flex: 1; min-width: 0; height: 30px; padding: 0; }
+  #layPanels { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 6px 14px; }
+  #layPanels div { display: flex; gap: 6px; align-items: center; } #layPanels label { flex: 1; } #layPanels button { height: 32px; min-width: 34px; padding: 0; }
+  #history { display: grid; gap: 4px; }
+  #history button { height: 30px; justify-content: start; background: var(--well); color: var(--text); box-shadow: none; font-size: 13px; }
+  #history button.on { background: var(--cream); color: var(--ink); transform: none; } #history button.undone { opacity: .45; }
+  textarea { font: inherit; color: inherit; width: 100%; min-height: 60px; padding: 6px 8px; border: 2px solid var(--ink); border-radius: 8px; background: var(--well); }
+  .curve { width: 190px; height: 190px; border: 2px solid var(--ink); border-radius: 6px; background: var(--well); touch-action: none; }
+  #form { max-height: 80dvh; overflow: auto; }
 </style>
 </head>
 <body>
@@ -250,7 +281,10 @@
     <button data-toggle="layers" style="--c: var(--yellow)" title="Layers panel"><svg class="i"><use href="icons.svg#layers"/></svg></button>
     <button data-toggle="frames" style="--c: var(--orange)" title="Timeline panel"><svg class="i"><use href="icons.svg#timeline"/></svg></button>
     <button data-toggle="preview" style="--c: var(--violet)" title="Preview panel"><svg class="i"><use href="icons.svg#preview"/></svg></button>
+    <button data-toggle="history" style="--c: var(--cream)" title="History panel"><svg class="i"><use href="icons.svg#history"/></svg></button>
   </div>
+  <button data-do="layouts" title="Layouts &amp; panels"><svg class="i"><use href="icons.svg#layout"/></svg></button>
+  <button data-do="focus" id="focusBtn" title="Focus mode: hide every panel (Tab)"><svg class="i"><use href="icons.svg#focus"/></svg></button>
   <span class="grow"></span>
   <button data-do="undo" title="Undo (Ctrl+Z, two-finger tap)"><svg class="i"><use href="icons.svg#undo"/></svg></button>
   <button data-do="redo" title="Redo (Ctrl+Y, three-finger tap)"><svg class="i"><use href="icons.svg#redo"/></svg></button>
@@ -300,27 +334,36 @@
       <div class="ph"><span>Options</span><button class="min" title="Collapse"><svg class="i"><use href="icons.svg#min"/></svg></button><button class="close" title="Close"><svg class="i"><use href="icons.svg#close"/></svg></button></div>
       <div class="pb opts">
         <div class="sub" id="toolName"></div>
-        <label data-for="pencil eraser line rect ellipse dither shade spray">Size <input type="range" data-opt="size" min="1" max="32"> <span class="out" data-out="size"></span></label>
-        <label data-for="pencil eraser line rect ellipse dither shade">Shape
+        <label data-for="pencil eraser line curve rect ellipse shape dither shade spray clone recolor">Size <input type="range" data-opt="size" min="1" max="32"> <span class="out" data-out="size"></span></label>
+        <label data-for="pencil eraser line curve rect ellipse shape dither shade clone recolor">Brush
           <select data-opt="shape"><option value="square">Square</option><option value="round">Round</option></select></label>
         <label data-for="pencil eraser shade"><input type="checkbox" data-opt="pp"> Pixel perfect (no doubled corners)</label>
-        <label data-for="rect ellipse"><input type="checkbox" data-opt="filled"> Filled shape</label>
-        <div class="hint" data-for="line rect ellipse">Hold Shift for 45° lines and perfect squares &amp; circles.</div>
+        <label data-for="shape">Shape <select data-opt="shapeName" id="shapeName"></select></label>
+        <label data-for="rect ellipse shape">Draw
+          <select data-opt="fillMode"><option value="outline">Outline</option><option value="fill">Filled</option><option value="both">Outline + BG fill</option></select></label>
+        <div class="hint" data-for="curve">Drag a line, then drag again to bend it. Tap to keep it straight.</div>
+        <div class="hint" data-for="text">Tap where the text should start.</div>
+        <div class="hint" data-for="clone">Tap the spot to copy from, then paint somewhere else.</div>
+        <button data-for="clone" data-do="cloneReset">Pick a new source</button>
+        <div class="hint" data-for="recolor">Paints FG only over pixels close to the BG color.</div>
+        <div class="hint" data-for="movesel">Moves the selection outline without its pixels.</div>
+        <div class="hint" data-for="line rect ellipse shape">Hold Shift for 45° lines and perfect squares &amp; circles.</div>
         <label data-for="fill wand"><input type="checkbox" data-opt="contiguous"> Contiguous</label>
-        <label data-for="fill wand">Tolerance <input type="range" data-opt="tol" min="0" max="255"> <span class="out" data-out="tol"></span></label>
-        <label data-for="dither gradient">Pattern <input type="range" data-opt="dither" min="1" max="15"> <canvas id="ditherSw" width="8" height="8"></canvas></label>
+        <label data-for="fill wand recolor">Tolerance <input type="range" data-opt="tol" min="0" max="255"> <span class="out" data-out="tol"></span></label>
+        <label data-for="dither">Pattern <input type="range" data-opt="dither" min="1" max="15"> <canvas id="ditherSw" width="8" height="8"></canvas></label>
         <label data-for="dither"><input type="checkbox" data-opt="ditherBg"> Fill the gaps with BG color</label>
         <label data-for="gradient">Style
           <select data-opt="gradType"><option value="dither">Dithered</option><option value="smooth">Smooth</option></select></label>
-        <label data-for="gradient"><input type="checkbox" data-opt="radial"> Radial</label>
+        <label data-for="gradient">Shape <select data-opt="gradShape"><option value="linear">Linear</option><option value="reflected">Reflected</option><option value="diamond">Diamond</option><option value="radial">Radial</option><option value="conical">Conical</option><option value="spiral">Spiral</option></select></label>
         <div class="hint" data-for="gradient">Drag from FG to BG color. Fills the selection, or everything.</div>
         <label data-for="spray">Density <input type="range" data-opt="density" min="1" max="30"> <span class="out" data-out="density"></span></label>
         <label data-for="shade">Direction
           <select data-opt="shadeDir"><option value="1">Lighter → next swatch</option><option value="-1">Darker ← previous swatch</option></select></label>
         <div class="hint" data-for="shade">Steps pixels along your palette. Lay ramps out dark to light.</div>
-        <label data-for="select lasso wand">Mode
+        <label data-for="select selellipse lasso wand">Mode
           <select data-opt="selMode"><option value="replace">Replace</option><option value="add">Add (Shift)</option><option value="subtract">Subtract (Alt)</option><option value="intersect">Intersect</option></select></label>
-        <div class="hint" data-for="move">Drags the selection, or the whole layer. Arrow keys nudge.</div>
+        <div class="hint" data-for="move">Drag to move the selection, or the whole layer if nothing is selected. Selections get handles to stretch and rotate; Shift keeps proportions or snaps the angle.</div>
+        <label data-for="move"><input type="checkbox" data-opt="keepAspect"> Keep proportions, 15° steps</label>
         <div class="sub" data-for="pencil eraser spray dither">Pen</div>
         <label data-for="pencil eraser spray dither">Pressure
           <select data-opt="dyn"><option value="off">Off</option><option value="size">Size</option><option value="alpha">Opacity</option><option value="size+alpha">Size + opacity</option></select></label>
@@ -402,7 +445,14 @@
       </div>
       <div class="grip"></div>
     </div>
+
+    <div class="panel" id="p-history">
+      <div class="ph"><span>History</span><button class="min" title="Collapse"><svg class="i"><use href="icons.svg#min"/></svg></button><button class="close" title="Close"><svg class="i"><use href="icons.svg#close"/></svg></button></div>
+      <div class="pb"><div id="history"></div></div>
+      <div class="grip"></div>
+    </div>
   </div>
+  <div id="dockGrip" title="Drag to resize the panel area"></div>
 </div>
 
 <footer>
@@ -414,53 +464,83 @@
 <dialog id="menu">
   <h3>Menu</h3>
   <div class="body">
+    <div class="tabs" id="menuTabs"><button data-tab="file">File</button><button data-tab="edit">Edit</button><button data-tab="image">Image</button><button data-tab="layer">Layer</button><button data-tab="adjust">Adjust</button><button data-tab="effects">Effects</button><button data-tab="view">View</button></div>
     <div class="msecs">
-      <div class="msec"><h4>File</h4>
+      <div class="msec" data-sec="file">
         <button data-do="save"><svg class="i"><use href="icons.svg#save"/></svg>Save project file</button>
-        <button data-do="exportPng"><svg class="i"><use href="icons.svg#export"/></svg>Export frame PNG</button>
+        <button data-do="exportPng"><svg class="i"><use href="icons.svg#export"/></svg>Export frame as image…</button>
         <button data-do="exportFrames"><svg class="i"><use href="icons.svg#images"/></svg>Export all frames</button>
         <button data-do="exportSheet"><svg class="i"><use href="icons.svg#sheet"/></svg>Export spritesheet</button>
         <button data-do="exportGif"><svg class="i"><use href="icons.svg#gif"/></svg>Export animated GIF</button>
         <button data-do="importLayer"><svg class="i"><use href="icons.svg#image"/></svg>Import image as layer</button>
       </div>
-      <div class="msec"><h4>Edit</h4>
+      <div class="msec" data-sec="edit">
         <button data-do="cut"><svg class="i"><use href="icons.svg#cut"/></svg>Cut</button>
         <button data-do="copy"><svg class="i"><use href="icons.svg#copy"/></svg>Copy</button>
+        <button data-do="copyMerged"><svg class="i"><use href="icons.svg#copy"/></svg>Copy all layers</button>
         <button data-do="paste"><svg class="i"><use href="icons.svg#paste"/></svg>Paste as new layer</button>
+        <button data-do="pasteNew"><svg class="i"><use href="icons.svg#file"/></svg>Paste as new sprite</button>
         <button data-do="fillSel"><svg class="i"><use href="icons.svg#fill"/></svg>Fill with FG color</button>
+        <button data-do="clear"><svg class="i"><use href="icons.svg#eraser"/></svg>Erase selection</button>
+        <button data-do="selectAll"><svg class="i"><use href="icons.svg#select"/></svg>Select all</button>
+        <button data-do="deselect"><svg class="i"><use href="icons.svg#close"/></svg>Deselect</button>
         <button data-do="invertSel"><svg class="i"><use href="icons.svg#select"/></svg>Invert selection</button>
+      </div>
+      <div class="msec" data-sec="image">
+        <button data-do="scaleSprite"><svg class="i"><use href="icons.svg#fit"/></svg>Resize…</button>
+        <button data-do="canvasSize"><svg class="i"><use href="icons.svg#resize"/></svg>Canvas size…</button>
+        <button data-do="cropSel"><svg class="i"><use href="icons.svg#crop"/></svg>Crop to selection</button>
+        <button data-do="trim"><svg class="i"><use href="icons.svg#crop"/></svg>Trim empty edges</button>
+        <button data-do="flipCanvasH"><svg class="i"><use href="icons.svg#flip-h"/></svg>Flip image horizontal</button>
+        <button data-do="flipCanvasV"><svg class="i"><use href="icons.svg#flip-v"/></svg>Flip image vertical</button>
+        <button data-do="rotCanvasCW"><svg class="i"><use href="icons.svg#rot-cw"/></svg>Rotate image 90° CW</button>
+        <button data-do="rotCanvasCCW"><svg class="i"><use href="icons.svg#rot-ccw"/></svg>Rotate image 90° CCW</button>
+        <button data-do="rotCanvas180"><svg class="i"><use href="icons.svg#rot-cw"/></svg>Rotate image 180°</button>
+        <button data-do="flatten"><svg class="i"><use href="icons.svg#merge"/></svg>Flatten image</button>
+        <button data-do="reverseFrames"><svg class="i"><use href="icons.svg#repeat"/></svg>Reverse frames</button>
+      </div>
+      <div class="msec" data-sec="layer">
+        <button data-do="addLayer"><svg class="i"><use href="icons.svg#plus"/></svg>New layer</button>
+        <button data-do="dupLayer"><svg class="i"><use href="icons.svg#copy"/></svg>Duplicate layer</button>
+        <button data-do="mergeDown"><svg class="i"><use href="icons.svg#merge"/></svg>Merge layer down</button>
+        <button data-do="delLayer"><svg class="i"><use href="icons.svg#trash"/></svg>Delete layer</button>
         <button data-do="flipH"><svg class="i"><use href="icons.svg#flip-h"/></svg>Flip horizontal</button>
         <button data-do="flipV"><svg class="i"><use href="icons.svg#flip-v"/></svg>Flip vertical</button>
         <button data-do="rotCW"><svg class="i"><use href="icons.svg#rot-cw"/></svg>Rotate 90° CW</button>
         <button data-do="rotCCW"><svg class="i"><use href="icons.svg#rot-ccw"/></svg>Rotate 90° CCW</button>
+        <button data-do="rotZoom"><svg class="i"><use href="icons.svg#rot-cw"/></svg>Rotate / zoom…</button>
       </div>
-      <div class="msec"><h4>Sprite</h4>
-        <button data-do="canvasSize"><svg class="i"><use href="icons.svg#resize"/></svg>Canvas size…</button>
-        <button data-do="scaleSprite"><svg class="i"><use href="icons.svg#fit"/></svg>Scale sprite…</button>
-        <button data-do="cropSel"><svg class="i"><use href="icons.svg#crop"/></svg>Crop to selection</button>
-        <button data-do="trim"><svg class="i"><use href="icons.svg#crop"/></svg>Trim empty edges</button>
-        <button data-do="flipCanvasH"><svg class="i"><use href="icons.svg#flip-h"/></svg>Flip canvas horizontal</button>
-        <button data-do="flipCanvasV"><svg class="i"><use href="icons.svg#flip-v"/></svg>Flip canvas vertical</button>
-        <button data-do="rotCanvasCW"><svg class="i"><use href="icons.svg#rot-cw"/></svg>Rotate canvas CW</button>
-        <button data-do="rotCanvasCCW"><svg class="i"><use href="icons.svg#rot-ccw"/></svg>Rotate canvas CCW</button>
-        <button data-do="reverseFrames"><svg class="i"><use href="icons.svg#repeat"/></svg>Reverse frames</button>
-      </div>
-      <div class="msec"><h4>Effects</h4>
-        <button data-do="outline"><svg class="i"><use href="icons.svg#outline"/></svg>Outline…</button>
-        <button data-do="hsv"><svg class="i"><use href="icons.svg#effects"/></svg>Hue / sat / value…</button>
-        <button data-do="replace"><svg class="i"><use href="icons.svg#droplet"/></svg>Replace color…</button>
-        <button data-do="quantize"><svg class="i"><use href="icons.svg#palette"/></svg>Snap to palette…</button>
-        <button data-do="desaturate"><svg class="i"><use href="icons.svg#shade"/></svg>Desaturate</button>
-        <button data-do="invert"><svg class="i"><use href="icons.svg#shade"/></svg>Invert colors</button>
-      </div>
-      <div class="msec"><h4>View</h4>
+      <div class="msec" data-sec="adjust" id="fx-Adjust"></div>
+      <div data-sec="effects" id="fxGroups"></div>
+      <div class="msec" data-sec="view">
         <label>Tile grid <select data-opt="tileGrid"><option value="0">Off</option><option value="4">4 px</option><option value="8">8 px</option><option value="16">16 px</option><option value="32">32 px</option></select></label>
+        <label><input type="checkbox" data-opt="rulers"> Rulers</label>
         <label><input type="checkbox" data-opt="onionTint"> Tint onion skins</label>
+        <button data-do="layouts"><svg class="i"><use href="icons.svg#layout"/></svg>Layouts &amp; panels…</button>
+        <button data-do="focus"><svg class="i"><use href="icons.svg#focus"/></svg>Focus mode</button>
         <button data-do="keys"><svg class="i"><use href="icons.svg#gear"/></svg>Shortcuts &amp; gestures</button>
-        <button data-do="resetLayout"><svg class="i"><use href="icons.svg#reset"/></svg>Reset panel layout</button>
       </div>
     </div>
     <button data-do="closeMenu" style="background: var(--well); color: var(--text)">Close</button>
+  </div>
+</dialog>
+<dialog id="layouts">
+  <h3>Layouts &amp; panels</h3>
+  <div class="body">
+    <div class="sub">Presets</div>
+    <div id="layPresets" class="layGrid"></div>
+    <div class="sub">My layouts</div>
+    <div id="laySaved" class="layGrid"></div>
+    <button data-do="laySave"><svg class="i"><use href="icons.svg#save"/></svg>Save current layout…</button>
+    <div class="sub">Panels</div>
+    <div id="layPanels"></div>
+    <div class="sub">Behavior</div>
+    <label><input type="checkbox" data-opt="snap"> Snap panels to edges and each other</label>
+    <label><input type="checkbox" data-opt="layLock"> Lock panels in place</label>
+    <label>Panel size <input type="range" data-opt="uiScale" min="70" max="150" step="5"> <span class="out" data-out="uiScale"></span></label>
+    <label>Panel opacity <input type="range" data-opt="panelOpacity" min="30" max="100" step="5"> <span class="out" data-out="panelOpacity"></span></label>
+    <button data-do="resetLayout"><svg class="i"><use href="icons.svg#reset"/></svg>Reset to this preset's defaults</button>
+    <button data-do="closeLayouts" style="background: var(--well); color: var(--text)">Close</button>
   </div>
 </dialog>
 <dialog id="ask">
