@@ -59,6 +59,11 @@
   #zoombar { position: absolute; top: 10px; left: 50%; transform: translateX(-50%) rotate(1deg); display: flex; gap: 6px; align-items: center;
     padding: 6px 10px; background: var(--panel); border: 3px solid var(--ink); border-radius: 999px; box-shadow: 4px 4px 0 var(--ink); --c: var(--violet); }
   #zoombar button { min-width: 34px; height: 32px; padding: 0 6px; border-radius: 999px; }
+  /* shows up while something is selected */
+  #selbar { position: absolute; left: 50%; transform: translate(-50%, -100%); display: flex; gap: 6px; padding: 6px; background: var(--panel);
+    border: 3px solid var(--ink); border-radius: 12px; box-shadow: 4px 4px 0 var(--ink); }
+  #selbar[hidden] { display: none; }
+  #selbar button { height: 36px; min-width: 36px; padding: 0 9px; gap: 6px; font-size: 14px; box-shadow: 2px 2px 0 var(--ink); }
   #zoom { width: 90px; flex: none; }
   #zoomOut { font-family: var(--pixel); width: 58px; text-align: right; }
 
@@ -188,7 +193,7 @@
   /* tools & options */
   .qrow { display: grid; grid-template-columns: repeat(auto-fill, minmax(32px, 1fr)); gap: 4px; }
   .qrow button { min-width: 0; height: 32px; padding: 0; font: 700 11px var(--pixel); box-shadow: 2px 2px 0 var(--ink); }
-  #p-tools .qrow { grid-template-columns: repeat(5, 1fr); } #p-layers .qrow { grid-template-columns: repeat(7, 1fr); }
+  #p-tools .q3 { grid-template-columns: repeat(3, 1fr); } #p-tools .q7 { grid-template-columns: repeat(7, 1fr); } .q7 svg.i { width: 14px; height: 14px; } #p-tools .q3 button { gap: 5px; font: 14px var(--body); } #p-tools .q7 button { font-size: 10px; } .q3 svg.i { width: 15px; height: 15px; } #p-layers .qrow { grid-template-columns: repeat(7, 1fr); }
   .opts { display: grid; gap: 10px; }
   .opts [hidden] { display: none !important; }
   .out { font-family: var(--pixel); font-size: 12px; min-width: 3ch; text-align: right; }
@@ -295,6 +300,13 @@
 <div id="work">
   <div id="stage">
     <canvas id="view"></canvas>
+    <div id="selbar" hidden>
+      <button data-do="cut" title="Cut"><svg class="i"><use href="icons.svg#cut"/></svg><span>Cut</span></button>
+      <button data-do="copy" title="Copy"><svg class="i"><use href="icons.svg#copy"/></svg><span>Copy</span></button>
+      <button data-do="paste" title="Paste"><svg class="i"><use href="icons.svg#paste"/></svg><span>Paste</span></button>
+      <button data-do="clear" title="Erase selection"><svg class="i"><use href="icons.svg#trash"/></svg></button>
+      <button data-do="deselect" title="Deselect"><svg class="i"><use href="icons.svg#close"/></svg></button>
+    </div>
     <div id="zoombar">
       <button id="zoomMinus" title="Zoom out (-)"><svg class="i"><use href="icons.svg#zoom-out"/></svg></button>
       <input type="range" id="zoom" min="1" max="64">
@@ -314,14 +326,16 @@
       <div class="ph"><span>Tools</span><button class="min" title="Collapse"><svg class="i"><use href="icons.svg#min"/></svg></button><button class="close" title="Close"><svg class="i"><use href="icons.svg#close"/></svg></button></div>
       <div class="pb">
         <div id="tools"></div>
-        <div class="qrow">
+        <div class="qrow q3">
+          <button data-do="cut" title="Cut (Ctrl+X)"><svg class="i"><use href="icons.svg#cut"/></svg>Cut</button>
+          <button data-do="copy" title="Copy (Ctrl+C)"><svg class="i"><use href="icons.svg#copy"/></svg>Copy</button>
+          <button data-do="paste" title="Paste as new layer (Ctrl+V)"><svg class="i"><use href="icons.svg#paste"/></svg>Paste</button>
+        </div>
+        <div class="qrow q7">
           <button data-do="selectAll" title="Select all (Ctrl+A)">All</button>
-          <button data-do="deselect" title="Deselect (Esc)">None</button>
+          <button data-do="deselect" title="Deselect (Esc)"><svg class="i"><use href="icons.svg#close"/></svg></button>
           <button data-do="invertSel" title="Invert selection (Ctrl+Shift+I)">Inv</button>
-          <button data-do="clear" title="Clear selected pixels (Del)">Clr</button>
-          <button data-do="cut" title="Cut (Ctrl+X)"><svg class="i"><use href="icons.svg#cut"/></svg></button>
-          <button data-do="copy" title="Copy (Ctrl+C)"><svg class="i"><use href="icons.svg#copy"/></svg></button>
-          <button data-do="paste" title="Paste as new layer (Ctrl+V)"><svg class="i"><use href="icons.svg#paste"/></svg></button>
+          <button data-do="clear" title="Clear selected pixels (Del)"><svg class="i"><use href="icons.svg#eraser"/></svg></button>
           <button data-do="flipH" title="Flip horizontally (Shift+H)"><svg class="i"><use href="icons.svg#flip-h"/></svg></button>
           <button data-do="flipV" title="Flip vertically (Shift+V)"><svg class="i"><use href="icons.svg#flip-v"/></svg></button>
           <button data-do="rotCW" title="Rotate 90° (R)"><svg class="i"><use href="icons.svg#rot-cw"/></svg></button>

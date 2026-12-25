@@ -10,7 +10,7 @@ A weird little Aseprite-style pixel art editor for Android tablets (and anything
 - Square or round brushes up to 32px, pixel-perfect strokes, mirror symmetry on either axis, tile mode for seamless textures
 - Pen pressure (size and/or opacity, adjustable curve), palm rejection, fingers and passive styluses welcome
 - Layers with opacity, 15 blend modes, lock, duplicate and merge down; frames with tinted multi-frame onion skin, loop or ping-pong playback
-- Cut/copy/paste (as a new layer), flip and rotate selections, copy merged, paste as new sprite, canvas size, resize (sharp or smooth), crop, trim, flatten, flip/rotate canvas
+- Cut/copy/paste (as a new layer), including images to and from other apps; flip and rotate selections, copy merged, paste as new sprite, canvas size, resize (sharp or smooth), crop, trim, flatten, flip/rotate canvas
 - 50 adjustments and effects with live preview, inside the selection, per frame or across the animation: curves, levels, hue/saturation, posterize,
   blurs, distortions, noise, clouds, fractals, emboss, drop shadow, outline, snap to palette and more; Ctrl+F repeats the last one
 - History panel: tap any step to go back or forward to it

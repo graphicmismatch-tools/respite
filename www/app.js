@@ -176,6 +176,7 @@ function render() {
       antsPath(selPath(b), panX + hover.x * zoom, panY + hover.y * zoom);
     }
   }
+  $('#selbar').hidden = !sel || !!stroke;
   drawPreview(img);
   status();
 }
@@ -246,7 +247,8 @@ function freeRect() {
 }
 
 function fit() {
-  const { l, t, r, b } = freeRect();
+  let { l, t, r, b } = freeRect();
+  if (b - t > 240) b -= 58; // room for the selection bar
   zoom = clamp(Math.floor(Math.min((r - l) / doc.w, (b - t) / doc.h) * 0.9), 1, 64);
   panX = Math.round(l + (r - l - doc.w * zoom) / 2);
   panY = Math.round(t + (b - t - doc.h * zoom) / 2);
@@ -802,7 +804,8 @@ function reflow(el, fn) {
 
 // Centre the zoom bar in the open space rather than on the screen, so side panels don't cover it.
 function placeZoombar() {
-  const { l, r } = freeRect();
+  const { l, r, b } = freeRect(), bar = $('#selbar').style;
+  bar.left = (l + r) / 2 + 'px'; bar.top = b - 14 + 'px';
   $('#zoombar').style.left = narrow.matches ? '' : (l + r) / 2 + 'px';
 }
 
@@ -1437,7 +1440,7 @@ view.addEventListener('pointercancel', pointerEnd);
 view.addEventListener('contextmenu', e => e.preventDefault());
 view.addEventListener('pointerleave', () => { hover = null; draw(); });
 view.addEventListener('wheel', e => { e.preventDefault(); zoomTo(zoom * (e.deltaY < 0 ? 1.25 : 0.8), screenPt(e)); }, { passive: false });
-new ResizeObserver(draw).observe(view);
+new ResizeObserver(() => { placeZoombar(); draw(); }).observe(view);
 
 // ---------- edit actions ----------
 
@@ -1454,14 +1457,70 @@ function editCel(fn) {
 const clearSelection = () => editCel(c => C.mapPixels(c, doc.w, doc.h, sel, () => 0));
 function copy(px = cel()) {
   clipboard = C.copySel(px, doc.w, doc.h, sel);
+  shareCopy(clipboard);
   toast(`Copied ${clipboard.w}×${clipboard.h}`);
 }
+
+// The system clipboard, so images travel to and from other apps. The app's own copy is kept too: it remembers
+// position and shape, and still works where the system clipboard is off limits.
+// Android's WebView can't touch clipboard images, so the app brings its own plugin (ImageClipboardPlugin.java).
+const nativeClip = () => window.Capacitor?.isNativePlatform?.() && window.Capacitor.Plugins.ImageClipboard;
+const toBase64 = blob => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result.split(',')[1]); r.onerror = () => rej(r.error); r.readAsDataURL(blob); });
+let sharing = null; // resolves true once the last copy is on the system clipboard, false if that didn't work
+function shareCopy({ px, w, h }) {
+  const png = pngBlob(px, w, h), nc = nativeClip();
+  sharing = (async () => {
+    if (nc) await nc.write({ data: await toBase64(await png) });
+    else await navigator.clipboard.write([new ClipboardItem({ 'image/png': png })]);
+    return true;
+  })().catch(err => { console.info('system clipboard not available:', err.message); return false; });
+}
+// The image another app put on the clipboard, as a Blob, or null.
+async function systemImage() {
+  try {
+    const nc = nativeClip();
+    if (nc) {
+      const { data, type } = await nc.read();
+      return data ? new Blob([Uint8Array.from(atob(data), c => c.charCodeAt(0))], { type }) : null;
+    }
+    for (const it of await navigator.clipboard.read()) { const t = it.types.find(t => t.startsWith('image/')); if (t) return await it.getType(t); }
+  } catch (err) { console.info('system clipboard not available:', err.message); }
+  return null;
+}
+// Is this image just our own last copy coming back? (Translucent colors may shift a little on the way.)
+const isOurs = im => clipboard && im.w === clipboard.w && im.h === clipboard.h
+  && im.px.every((c, i) => c >>> 24 === clipboard.px[i] >>> 24 && (c >>> 24 < 255 || c === clipboard.px[i]));
+// What a paste should use. given: image Blob handed over by the browser's paste event; undefined = go and look.
+async function pasteSource(given) {
+  if (clipboard && !await sharing) return clipboard; // our copy never got out, so whatever is out there is older
+  const blob = given === undefined ? await systemImage() : given;
+  if (!blob) return clipboard;
+  try {
+    const im = await imagePixels(blob, 4096);
+    return isOurs(im) ? clipboard : { x: 0, y: 0, ...im };
+  } catch (err) { toast('Could not paste: ' + err.message); return null; }
+}
+
 // Pastes land on a fresh layer, selected and ready to drag with the move tool.
-function paste() {
-  if (!clipboard) return toast('Nothing to paste yet');
-  const cb = clipboard, fits = cb.x + cb.w <= doc.w && cb.y + cb.h <= doc.h, x0 = fits ? cb.x : 0, y0 = fits ? cb.y : 0; // canvas may have shrunk
-  const m = new Uint8Array(doc.w * doc.h);
+async function paste(given) {
+  const into = current, cb = await pasteSource(given);
+  if (current !== into || !into) return; // project closed while waiting
+  if (!cb) return clipboard || toast('Nothing to paste yet');
+  let grow = false;
+  if (cb.w > doc.w || cb.h > doc.h) {
+    const w = Math.max(cb.w, doc.w), h = Math.max(cb.h, doc.h);
+    if (w > C.MAX || h > C.MAX) toast('Bigger than the canvas can get: cropped');
+    else {
+      const v = await form(`Pasting ${cb.w}×${cb.h} into ${doc.w}×${doc.h}`, [{ k: 'g', label: 'It doesn\'t fit:', type: 'select', value: 'grow', options: [['grow', 'Enlarge the canvas'], ['crop', 'Crop the image']] }]);
+      if (!v) return;
+      if (v.g === 'grow') grow = [w, h];
+    }
+  }
+  let m;
   structural(() => {
+    if (grow) C.resizeCanvas(doc, ...grow, 0, 0);
+    const fits = cb.x + cb.w <= doc.w && cb.y + cb.h <= doc.h, x0 = fits ? cb.x : 0, y0 = fits ? cb.y : 0; // canvas may have shrunk
+    m = new Uint8Array(doc.w * doc.h);
     C.addLayer(doc, ++layer);
     doc.layers[layer].name = 'Pasted';
     const c = cel();
@@ -1471,7 +1530,7 @@ function paste() {
       c[ty * doc.w + tx] = cb.px[y * cb.w + x];
       m[ty * doc.w + tx] = 1;
     }
-  });
+  }, 'Paste');
   sel = C.maskSel(m, doc.w, doc.h);
   setTool('move');
 }
@@ -1565,7 +1624,7 @@ async function saveFiles(files) {
     if (cap?.isNativePlatform?.()) {
       const { Filesystem, Share } = cap.Plugins, uris = [];
       for (const { name, blob } of files) {
-        const data = await new Promise(res => { const r = new FileReader(); r.onload = () => res(r.result.split(',')[1]); r.readAsDataURL(blob); });
+        const data = await toBase64(blob);
         uris.push((await Filesystem.writeFile({ path: name, data, directory: 'CACHE' })).uri);
       }
       await Share.share({ title: files[0].name, files: uris });
@@ -1615,7 +1674,7 @@ const layerMove = d => structural(() => { if (C.moveLayer(doc, layer, layer + d)
 const frameMove = d => structural(() => { stopPlay(); if (C.moveFrame(doc, frame, frame + d) === false) return false; frame += d; });
 
 const ACTIONS = {
-  undo, redo, selectAll, deselect, clear: clearSelection, copy: () => copy(), paste,
+  undo, redo, selectAll, deselect, clear: clearSelection, copy: () => copy(), paste: () => paste(),
   cut: () => { if (editable()) { copy(); clearSelection(); } },
   invertSel: () => { sel = sel ? C.invertSel(sel, doc.w, doc.h) : null; if (!sel) toast('Nothing selected'); draw(); },
   fillSel: () => editCel(c => C.mapPixels(c, doc.w, doc.h, sel, v => C.over(v, color))),
@@ -1682,8 +1741,11 @@ const ACTIONS = {
   flatten: () => structural(() => { if (C.flattenDoc(doc) === false) return false; layer = 0; }),
   copyMerged: () => copy(C.composite(doc, frame)),
   pasteNew: async () => {
-    if (!clipboard) return toast('Nothing to paste yet');
-    const { w, h, px } = clipboard, d = C.newDoc(w, h, [...doc.palette]);
+    const cb = await pasteSource();
+    if (!cb) return clipboard || toast('Nothing to paste yet');
+    const { w, h, px } = cb;
+    if (w > C.MAX || h > C.MAX) return toast(`Image is larger than ${C.MAX}px`);
+    const d = C.newDoc(w, h, [...doc.palette]);
     d.frames[0][0].set(px);
     clearTimeout(saveTimer);
     await save();
@@ -1850,7 +1912,7 @@ const KEYS = [
   ['Alt + click, right click, pen button', 'Eyedropper'], ['Pen eraser end', 'Erase'],
   ['Shift (line, curve, shapes)', 'Snap to 45° / square'], ['Shift (move handles)', 'Keep proportions / turn in 15° steps'], ['Alt (clone stamp)', 'Pick the source'], ['Shift / Alt (selections)', 'Add / subtract'],
   ['Ctrl+A / Ctrl+D / Esc', 'Select all / deselect'], ['Ctrl+Shift+I', 'Invert selection'],
-  ['Ctrl+C / X / V', 'Copy / cut / paste as layer'], ['Del', 'Clear selection'], ['Arrows', 'Nudge selection or layer'],
+  ['Ctrl+C / X / V', 'Copy / cut / paste as layer (also to and from other apps)'], ['Del', 'Clear selection'], ['Arrows', 'Nudge selection or layer'],
   ['Shift+H / Shift+V', 'Flip'], ['R / Shift+R', 'Rotate 90° CW / CCW'],
   ['X', 'Swap FG / BG'], ['[ / ]', 'Brush size'], ['T', 'Tile mode'], ['Shift+G', 'Pixel grid'],
   ['Tab', 'Focus mode: hide all panels'], ['Double-tap a panel title', 'Collapse it'], ['Ctrl+F', 'Repeat last effect'], ['Ctrl+Shift+C', 'Copy all layers'], ['Enter', 'Play / stop'], [', / .', 'Previous / next frame'],
@@ -1862,7 +1924,7 @@ addEventListener('keydown', e => {
   const k = e.key.toLowerCase(), mod_ = e.ctrlKey || e.metaKey;
   if ((k === 'enter' || k === ' ') && e.target.closest?.('button')) e.preventDefault(); // shortcut, not "press the last button clicked"
   if (mod_) {
-    const act = { z: e.shiftKey ? 'redo' : 'undo', y: 'redo', a: 'selectAll', d: 'deselect', c: e.shiftKey ? 'copyMerged' : 'copy', f: 'repeatFx', x: 'cut', v: 'paste', i: e.shiftKey && 'invertSel', s: 'save' }[k];
+    const act = { z: e.shiftKey ? 'redo' : 'undo', y: 'redo', a: 'selectAll', d: 'deselect', c: e.shiftKey ? 'copyMerged' : 'copy', f: 'repeatFx', x: 'cut', v: nativeClip() && 'paste', i: e.shiftKey && 'invertSel', s: 'save' }[k];
     if (act) { e.preventDefault(); run(act); }
     return;
   }
@@ -1887,6 +1949,12 @@ addEventListener('keydown', e => {
   else if (k === '0') fit();
   else if (k === '+' || k === '=') zoomTo(zoom * 1.25);
   else if (k === '-') zoomTo(zoom / 1.25);
+});
+// Ctrl+V in a browser: the paste event hands over the image without asking for permission.
+addEventListener('paste', e => {
+  if (nativeClip() || e.target.matches?.('input, select, textarea') || document.querySelector('dialog[open]') || !home.hidden) return;
+  e.preventDefault();
+  paste([...e.clipboardData.files].find(f => f.type.startsWith('image/')) ?? null);
 });
 addEventListener('keyup', e => { if (e.key === ' ') spaceDown = false; });
 
