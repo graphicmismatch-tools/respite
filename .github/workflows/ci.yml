@@ -1,10 +1,9 @@
-# Every push and pull request: run the tests and build a debug APK you can download from the run.
+# Every version tag: run the tests and build a debug APK you can download from the run.
 name: CI
 
 on:
   push:
-    branches: ['**']
-  pull_request:
+    tags: ['v*']
   workflow_dispatch:
 
 concurrency:
