@@ -20,6 +20,7 @@ A weird little Aseprite-style pixel art editor for Android tablets (and anything
 - Layouts: floating, resizable panels that snap together, six presets (including left-handed and animation), save your own, panel size and opacity,
   lock, focus mode (Tab). On phones the panels dock under the canvas: reorder or hide them and drag the divider
 - Import PNGs, spritesheets and images as layers; export frames (PNG, JPEG, WebP), all frames, spritesheet grids and animated GIFs at any scale
+- Everyday controls up front, the rest one tap away: related tools share a button (tap it again or hold it), and ⋯ menus hold the less common actions
 - Keyboard shortcuts for everything (menu → Shortcuts & gestures)
 Plain HTML/Canvas/JS in `www/`, no build step. Wrapped for Android with [Capacitor](https://capacitorjs.com).
 

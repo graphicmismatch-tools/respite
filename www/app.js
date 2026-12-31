@@ -24,7 +24,7 @@ const opt = {
   size: 1, shape: 'square', pp: true, fillMode: 'outline', shapeName: 'Star, 5 points', keepAspect: false, contiguous: true, tol: 0, dither: 8, ditherBg: false, gradType: 'dither', gradShape: 'linear',
   density: 8, shadeDir: '1', selMode: 'replace', dyn: 'size', gamma: 1, fingers: true,
   grid: true, tileGrid: 0, tile: false, mirrorX: false, mirrorY: false, onion: false, onionN: 1, onionTint: true, loop: 'loop',
-  previewTile: false, newPal: 'PICO-8', recent: [], rulers: false,
+  previewTile: false, newPal: 'PICO-8', recent: [], groupPick: {}, folds: {}, rulers: false,
   preset: 'Default', layouts: {}, snap: true, layLock: false, uiScale: 100, panelOpacity: 100, dock: 45,
   dockOrder: ['tools', 'brush', 'color', 'layers', 'frames', 'preview', 'history'],
 };
@@ -43,6 +43,9 @@ const TOOLS = [
   ['movesel', 'J', 'Move selection outline'], ['curve', 'P', 'Curve'], ['shape', 'Z', 'Shapes'], ['text', 'Y', 'Text'],
   ['clone', 'C', 'Clone stamp'], ['recolor', 'F', 'Recolor'], ['hand', 'H', 'Pan'],
 ];
+// What the Tools panel shows: one button per group, holding the tool last picked from it. The rest are a tap away.
+const TOOL_GROUPS = [['pencil'], ['eraser'], ['fill', 'gradient'], ['picker'], ['line', 'curve'], ['rect', 'ellipse', 'shape'],
+  ['select', 'selellipse', 'lasso', 'wand', 'movesel'], ['move'], ['spray', 'dither', 'shade', 'recolor', 'clone'], ['text'], ['hand']];
 const BRUSHY = ['pencil', 'eraser', 'line', 'curve', 'rect', 'ellipse', 'shape', 'dither', 'shade', 'clone', 'recolor'];
 const SELECTY = ['select', 'selellipse', 'lasso', 'wand'];
 
@@ -448,16 +451,79 @@ function renderPanels() {
 function setTool(t) {
   if (t !== tool) bend = null;
   tool = t;
-  document.querySelectorAll('[data-tool]').forEach(b => b.classList.toggle('on', b.dataset.tool === t));
+  opt.groupPick[TOOL_GROUPS.findIndex(g => g.includes(t))] = t; saveOpt();
+  renderTools();
   document.querySelectorAll('[data-for]').forEach(el => { el.hidden = !el.dataset.for.split(' ').includes(t); });
   capOptions();
   const T = TOOLS.find(x => x[0] === t);
   $('#toolName').textContent = `${T[2]} (${T[1]})`;
   draw();
 }
-$('#tools').innerHTML = TOOLS.map(([id, key, name]) => `<button data-tool="${id}" title="${name} (${key})">${icon(id === 'clone' ? 'stamp' : id)}</button>`).join('');
+const toolIcon = id => icon(id === 'clone' ? 'stamp' : id), toolInfo = id => TOOLS.find(t => t[0] === id);
+function renderTools() {
+  $('#tools').innerHTML = TOOL_GROUPS.map((g, i) => {
+    const id = g.includes(opt.groupPick[i]) ? opt.groupPick[i] : g[0], [, key, name] = toolInfo(id);
+    return `<button data-tool="${id}" data-g="${i}" class="${id === tool ? 'on' : ''} ${g[1] ? 'more' : ''}" title="${name} (${key})${g[1] ? ': tap again or hold for more' : ''}">${toolIcon(id)}</button>`;
+  }).join('');
+}
+function openTools(b) {
+  const g = TOOL_GROUPS[b.dataset.g];
+  if (!g[1]) return;
+  $('#pop-tools').innerHTML = g.map(id => { const [, key, name] = toolInfo(id); return `<button data-tool="${id}" class="${id === tool ? 'on' : ''}">${toolIcon(id)}${name}<small>${key}</small></button>`; }).join('');
+  openPop('pop-tools', b);
+}
+
+// ---------- small popup menus ----------
+
+let popBtn = null; // the button whose menu is open
+function closePop() {
+  document.querySelectorAll('.pop').forEach(p => { p.hidden = true; });
+  popBtn?.classList.remove('open');
+  popBtn = null;
+}
+// Next to its button, wherever there's room.
+function openPop(id, b) {
+  closePop();
+  const p = $('#' + id), r = b.getBoundingClientRect();
+  p.hidden = false; popBtn = b;
+  b.classList.add('open');
+  const w = p.offsetWidth, h = p.offsetHeight, X = innerWidth - w - 8, Y = innerHeight - h - 8;
+  let x = r.left, y = r.bottom + 6;
+  if (y > Y && r.top - 6 - h >= 6) y = r.top - 6 - h;
+  else if (y > Y) { y = Y; x = r.right + 6 <= X ? r.right + 6 : r.left - 6 - w; } // no room above or below: beside it
+  p.style.left = clamp(x, 6, Math.max(6, X)) + 'px';
+  p.style.top = Math.max(6, y) + 'px';
+}
+// Capture phase: a tap outside only closes the menu when it's not on the button that toggles it (that's handled on click).
+document.addEventListener('pointerdown', e => { if (popBtn && !e.target.closest('.pop') && !popBtn.contains(e.target)) closePop(); }, true);
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-pop]');
+  if (b) return popBtn === b ? closePop() : openPop(b.dataset.pop, b);
+  if (e.target.closest('.pop [data-do]')) closePop();
+});
+$('#pop-tools').addEventListener('click', e => { const t = e.target.closest('[data-tool]')?.dataset.tool; if (t) { closePop(); setTool(t); } });
+addEventListener('resize', closePop);
+
 $('#shapeName').innerHTML = Object.keys(C.SHAPES).map(n => `<option>${n}</option>`).join('');
-$('#tools').addEventListener('click', e => { const t = e.target.closest('[data-tool]'); if (t) setTool(t.dataset.tool); });
+// First tap picks the tool, a second tap, a long press or a right click shows the others in its group.
+$('#tools').addEventListener('click', e => {
+  const b = e.target.closest('[data-tool]');
+  if (!b) return;
+  if (b.dataset.tool !== tool) return setTool(b.dataset.tool);
+  if (popBtn === b) closePop(); else openTools(b);
+});
+$('#tools').addEventListener('contextmenu', e => { const b = e.target.closest('[data-tool]'); e.preventDefault(); if (b) openTools(b); });
+
+// Folded-away sections remember whether they were open.
+for (const d of document.querySelectorAll('[data-fold]')) {
+  d.open = !!opt.folds[d.dataset.fold];
+  d.addEventListener('toggle', () => {
+    opt.folds[d.dataset.fold] = d.open; saveOpt();
+    if (!ready) return;
+    const el = d.closest('.panel');
+    fixMinHeight(el); clampPanel(el); capOptions();
+  });
+}
 
 // ---------- option bindings ----------
 
@@ -468,6 +534,7 @@ function syncOpts() {
   }
   for (const el of document.querySelectorAll('[data-out]')) el.textContent = opt[el.dataset.out];
   for (const el of document.querySelectorAll('[data-flag]')) el.classList.toggle('on', !!opt[el.dataset.flag]);
+  $('#viewMore').classList.toggle('on', !!(opt.mirrorX || opt.mirrorY || opt.tile)); // these change how drawing works, so show when one is on
   drawDitherSwatch();
 }
 function setOpt(k, v) {
@@ -654,7 +721,7 @@ const PRESETS = {
     const L = 248 * k, R = 290 * k; // left and right column widths
     return {
       tools: { x: GAP, y: GAP, w: L, h: shortTools(H, k) },
-      brush: { x: GAP, y: below('tools'), w: L, collapsed: H < 900 * k && !narrow.matches }, // short screens: make room for layers
+      brush: { x: GAP, y: below('tools'), w: L, collapsed: H < 700 * k && !narrow.matches }, // short screens: make room for layers
       color: { x: W - R - GAP, y: GAP, w: R },
       layers: { x: GAP, y: below('brush'), w: L, h: toBottom(H, 170) },
       frames: { x: L + 2 * GAP, y: atBottom(H), w: Math.max(300, W - L - R - 4 * GAP) },
@@ -888,7 +955,7 @@ for (const id of PANELS) {
     capOptions();
   };
   el.querySelector('.min').onclick = toggleCollapse;
-  el.querySelector('.close').onclick = () => { setPanel(id, false); if (narrow.matches) toast('Bring it back from Layouts'); };
+  el.querySelector('.close').onclick = () => { setPanel(id, false); if (narrow.matches) toast('Bring it back from the Panels menu'); };
 }
 
 $('#toggles').addEventListener('click', e => {
@@ -1915,7 +1982,7 @@ const KEYS = [
   ['Ctrl+C / X / V', 'Copy / cut / paste as layer (also to and from other apps)'], ['Del', 'Clear selection'], ['Arrows', 'Nudge selection or layer'],
   ['Shift+H / Shift+V', 'Flip'], ['R / Shift+R', 'Rotate 90° CW / CCW'],
   ['X', 'Swap FG / BG'], ['[ / ]', 'Brush size'], ['T', 'Tile mode'], ['Shift+G', 'Pixel grid'],
-  ['Tab', 'Focus mode: hide all panels'], ['Double-tap a panel title', 'Collapse it'], ['Ctrl+F', 'Repeat last effect'], ['Ctrl+Shift+C', 'Copy all layers'], ['Enter', 'Play / stop'], [', / .', 'Previous / next frame'],
+  ['Tap a tool again, or hold it', 'More tools of that kind'], ['Tab', 'Focus mode: hide all panels'], ['Double-tap a panel title', 'Collapse it'], ['Ctrl+F', 'Repeat last effect'], ['Ctrl+Shift+C', 'Copy all layers'], ['Enter', 'Play / stop'], [', / .', 'Previous / next frame'],
 ];
 const renderKeys = () => { $('#keyTable').innerHTML = KEYS.map(([k, d]) => `<tr><td>${esc(k)}</td><td>${esc(d)}</td></tr>`).join(''); };
 
@@ -1938,7 +2005,7 @@ addEventListener('keydown', e => {
   if (k === 'r') return run(e.shiftKey ? 'rotCCW' : 'rotCW');
   const t = TOOLS.find(x => x[1].toLowerCase() === k);
   if (t) return setTool(t[0]);
-  if (k === 'escape') deselect();
+  if (k === 'escape') popBtn ? closePop() : deselect();
   else if (k === 'delete' || k === 'backspace') run('clear');
   else if (k === 'x') swap();
   else if (k === 't') setOpt('tile', !opt.tile);

@@ -43,10 +43,9 @@
   .logo b:nth-child(5n+1) { color: var(--pink); } .logo b:nth-child(5n+2) { color: var(--yellow); } .logo b:nth-child(5n+3) { color: var(--cyan); }
   .logo b:nth-child(5n+4) { color: var(--lime); } .logo b:nth-child(5n+5) { color: var(--orange); }
   header .grow { flex: 1; }
-  #toggles { display: flex; gap: 6px; }
+  #toggles { display: grid; gap: 6px; }
   #toggles button { background: var(--well); color: var(--muted); }
   #toggles button.on { background: var(--c); color: var(--ink); transform: none; }
-  #fps { width: 90px; flex: none; }
   #fpsOut { font-family: var(--pixel); min-width: 2ch; }
 
   /* workspace: canvas fills it, panels float above */
@@ -183,17 +182,30 @@
     .panel { position: static; width: auto !important; height: auto !important; }
     .grip { display: none; }
     .ph { cursor: default; touch-action: auto; }
-    #toggles { display: none; }
   }
   @media (max-width: 759px) {
     header .logo { display: none; } header { gap: 7px; padding: 8px; } header button { min-width: 38px; padding: 0 8px; } #projName { flex: none; padding: 4px 6px; }
-    footer .wide, .fpsLabel { display: none; }
+    footer .wide { display: none; }
   }
-  @media (max-width: 1100px) { header { gap: 7px; } header .logo { font-size: 20px; } .fpsLabel { display: none; } #fps { width: 60px; } }
+  @media (max-width: 1100px) { header { gap: 7px; } header .logo { font-size: 20px; } }
   /* tools & options */
   .qrow { display: grid; grid-template-columns: repeat(auto-fill, minmax(32px, 1fr)); gap: 4px; }
   .qrow button { min-width: 0; height: 32px; padding: 0; font: 700 11px var(--pixel); box-shadow: 2px 2px 0 var(--ink); }
-  #p-tools .q3 { grid-template-columns: repeat(3, 1fr); } #p-tools .q7 { grid-template-columns: repeat(7, 1fr); } .q7 svg.i { width: 14px; height: 14px; } #p-tools .q3 button { gap: 5px; font: 14px var(--body); } #p-tools .q7 button { font-size: 10px; } .q3 svg.i { width: 15px; height: 15px; } #p-layers .qrow { grid-template-columns: repeat(7, 1fr); }
+  #p-tools .q4 { grid-template-columns: 5fr 6fr 6.5fr 30px; gap: 5px; } #p-tools .q4 button { gap: 3px; font: 13px var(--body); } .q4 svg.i { width: 14px; height: 14px; }
+  #p-layers .qrow { grid-template-columns: repeat(6, 1fr); }
+  /* a tool button that hides more tools has a corner mark */
+  #tools button { position: relative; }
+  #tools button.more::after { content: ""; position: absolute; right: 3px; bottom: 3px; border: 4px solid; border-color: transparent currentColor currentColor transparent; }
+  .pop { position: fixed; z-index: 900; display: grid; gap: 6px; padding: 10px; min-width: 200px; max-width: min(290px, 96vw); max-height: 80dvh; overflow: auto;
+    background: var(--panel); border: 3px solid var(--ink); border-radius: 12px; box-shadow: 6px 6px 0 var(--ink); font-size: 14px; }
+  .pop[hidden] { display: none; }
+  .pop button { justify-content: start; height: 38px; font-size: 14px; background: var(--well); color: var(--text); box-shadow: 2px 2px 0 var(--ink); }
+  .pop button.on { background: var(--c, var(--lime)); color: var(--ink); transform: none; }
+  .pop button small { margin-left: auto; opacity: .6; font: 11px var(--pixel); }
+  .pop hr { width: 100%; border: 0; border-top: 2px solid var(--ink); }
+  [data-pop].open { background: var(--violet); }
+  details { display: grid; gap: 10px; } details > * + * { margin-top: 10px; }
+  summary { cursor: pointer; padding: 4px 0; font: 700 11px var(--pixel); color: var(--muted); text-transform: uppercase; }
   .opts { display: grid; gap: 10px; }
   .opts [hidden] { display: none !important; }
   .out { font-family: var(--pixel); font-size: 12px; min-width: 3ch; text-align: right; }
@@ -279,22 +291,12 @@
   <button id="homeBtn" title="Projects"><svg class="i"><use href="icons.svg#home"/></svg></button>
   <button id="menuBtn" title="Menu: file, edit, sprite, effects"><svg class="i"><use href="icons.svg#menu"/></svg></button>
   <span id="projName" title="Rename project"></span>
-  <div id="toggles">
-    <button data-toggle="tools" style="--c: var(--pink)" title="Tools panel"><svg class="i"><use href="icons.svg#tools"/></svg></button>
-    <button data-toggle="brush" style="--c: var(--lime)" title="Tool options panel"><svg class="i"><use href="icons.svg#brush"/></svg></button>
-    <button data-toggle="color" style="--c: var(--cyan)" title="Color panel"><svg class="i"><use href="icons.svg#logo"/></svg></button>
-    <button data-toggle="layers" style="--c: var(--yellow)" title="Layers panel"><svg class="i"><use href="icons.svg#layers"/></svg></button>
-    <button data-toggle="frames" style="--c: var(--orange)" title="Timeline panel"><svg class="i"><use href="icons.svg#timeline"/></svg></button>
-    <button data-toggle="preview" style="--c: var(--violet)" title="Preview panel"><svg class="i"><use href="icons.svg#preview"/></svg></button>
-    <button data-toggle="history" style="--c: var(--cream)" title="History panel"><svg class="i"><use href="icons.svg#history"/></svg></button>
-  </div>
-  <button data-do="layouts" title="Layouts &amp; panels"><svg class="i"><use href="icons.svg#layout"/></svg></button>
+  <button data-pop="pop-panels" title="Panels &amp; layouts"><svg class="i"><use href="icons.svg#layout"/></svg></button>
   <button data-do="focus" id="focusBtn" title="Focus mode: hide every panel (Tab)"><svg class="i"><use href="icons.svg#focus"/></svg></button>
   <span class="grow"></span>
   <button data-do="undo" title="Undo (Ctrl+Z, two-finger tap)"><svg class="i"><use href="icons.svg#undo"/></svg></button>
   <button data-do="redo" title="Redo (Ctrl+Y, three-finger tap)"><svg class="i"><use href="icons.svg#redo"/></svg></button>
   <button id="play" style="--c: var(--lime)" title="Play (Enter)"><svg class="i"><use href="icons.svg#play"/></svg></button>
-  <label><span class="fpsLabel hint">FPS</span><input type="range" id="fps" min="1" max="60"><span id="fpsOut"></span></label>
 </header>
 
 <div id="work">
@@ -315,9 +317,7 @@
       <button id="fit" title="Fit (0)"><svg class="i"><use href="icons.svg#fit"/></svg></button>
       <span class="sep"></span>
       <button data-flag="grid" title="Pixel grid (Shift+G)"><svg class="i"><use href="icons.svg#grid"/></svg></button>
-      <button data-flag="tile" title="Tile mode: draw seamless textures (T)"><svg class="i"><use href="icons.svg#tile"/></svg></button>
-      <button data-flag="mirrorX" title="Mirror left/right"><svg class="i"><use href="icons.svg#mirror-x"/></svg></button>
-      <button data-flag="mirrorY" title="Mirror top/bottom"><svg class="i"><use href="icons.svg#mirror-y"/></svg></button>
+      <button id="viewMore" data-pop="pop-view" title="Tile mode, mirror, rulers"><svg class="i"><use href="icons.svg#dots"/></svg></button>
     </div>
   </div>
 
@@ -326,19 +326,11 @@
       <div class="ph"><span>Tools</span><button class="min" title="Collapse"><svg class="i"><use href="icons.svg#min"/></svg></button><button class="close" title="Close"><svg class="i"><use href="icons.svg#close"/></svg></button></div>
       <div class="pb">
         <div id="tools"></div>
-        <div class="qrow q3">
+        <div class="qrow q4">
           <button data-do="cut" title="Cut (Ctrl+X)"><svg class="i"><use href="icons.svg#cut"/></svg>Cut</button>
           <button data-do="copy" title="Copy (Ctrl+C)"><svg class="i"><use href="icons.svg#copy"/></svg>Copy</button>
           <button data-do="paste" title="Paste as new layer (Ctrl+V)"><svg class="i"><use href="icons.svg#paste"/></svg>Paste</button>
-        </div>
-        <div class="qrow q7">
-          <button data-do="selectAll" title="Select all (Ctrl+A)">All</button>
-          <button data-do="deselect" title="Deselect (Esc)"><svg class="i"><use href="icons.svg#close"/></svg></button>
-          <button data-do="invertSel" title="Invert selection (Ctrl+Shift+I)">Inv</button>
-          <button data-do="clear" title="Clear selected pixels (Del)"><svg class="i"><use href="icons.svg#eraser"/></svg></button>
-          <button data-do="flipH" title="Flip horizontally (Shift+H)"><svg class="i"><use href="icons.svg#flip-h"/></svg></button>
-          <button data-do="flipV" title="Flip vertically (Shift+V)"><svg class="i"><use href="icons.svg#flip-v"/></svg></button>
-          <button data-do="rotCW" title="Rotate 90° (R)"><svg class="i"><use href="icons.svg#rot-cw"/></svg></button>
+          <button data-pop="pop-edit" title="Select, flip, rotate"><svg class="i"><use href="icons.svg#dots"/></svg></button>
         </div>
       </div>
       <div class="grip"></div>
@@ -378,12 +370,13 @@
           <select data-opt="selMode"><option value="replace">Replace</option><option value="add">Add (Shift)</option><option value="subtract">Subtract (Alt)</option><option value="intersect">Intersect</option></select></label>
         <div class="hint" data-for="move">Drag to move the selection, or the whole layer if nothing is selected. Selections get handles to stretch and rotate; Shift keeps proportions or snaps the angle.</div>
         <label data-for="move"><input type="checkbox" data-opt="keepAspect"> Keep proportions, 15° steps</label>
-        <div class="sub" data-for="pencil eraser spray dither">Pen</div>
+        <details data-fold="pen"><summary>Pen &amp; touch</summary>
         <label data-for="pencil eraser spray dither">Pressure
           <select data-opt="dyn"><option value="off">Off</option><option value="size">Size</option><option value="alpha">Opacity</option><option value="size+alpha">Size + opacity</option></select></label>
         <label data-for="pencil eraser spray dither">Curve <input type="range" data-opt="gamma" min="0.3" max="3" step="0.1"> <span class="out" data-out="gamma"></span></label>
         <label><input type="checkbox" data-opt="fingers"> Fingers draw</label>
         <div class="hint">Turn off to make fingers only pan &amp; zoom.</div>
+        </details>
       </div>
       <div class="grip"></div>
     </div>
@@ -401,8 +394,10 @@
         </div>
         <div id="spectrum"><canvas id="sv"></canvas><canvas id="hue"></canvas></div>
         <canvas id="alphaStrip"></canvas>
+        <details data-fold="sliders"><summary>Sliders</summary>
         <div class="tabs"><button data-mode="rgb" class="on">RGB</button><button data-mode="hsv">HSV</button></div>
         <div id="sliders"></div>
+        </details>
         <div class="palHead"><span class="sub" id="palName">Palette</span>
           <button data-do="palettes" title="Palette library &amp; tools"><svg class="i"><use href="icons.svg#swatch"/></svg></button></div>
         <div id="palette"></div>
@@ -421,8 +416,7 @@
           <button data-do="delLayer" title="Delete layer"><svg class="i"><use href="icons.svg#trash"/></svg></button>
           <button data-do="layerUp" title="Move layer up"><svg class="i"><use href="icons.svg#up"/></svg></button>
           <button data-do="layerDown" title="Move layer down"><svg class="i"><use href="icons.svg#down"/></svg></button>
-          <button data-do="mergeDown" title="Merge down"><svg class="i"><use href="icons.svg#merge"/></svg></button>
-          <button data-do="renameLayer" title="Rename layer"><svg class="i"><use href="icons.svg#rename"/></svg></button>
+          <button data-pop="pop-layer" title="More layer actions"><svg class="i"><use href="icons.svg#dots"/></svg></button>
         </div>
         <div id="layerProps">
           <span>Opacity</span><input type="range" id="layerOpacity" min="0" max="255"><span class="out" id="layerOpacityOut"></span>
@@ -439,12 +433,9 @@
         <div class="row">
           <button data-do="addFrame" title="New frame"><svg class="i"><use href="icons.svg#plus"/></svg></button>
           <button data-do="dupFrame" title="Duplicate frame"><svg class="i"><use href="icons.svg#copy"/></svg></button>
-          <button data-do="frameLeft" title="Move frame left"><svg class="i"><use href="icons.svg#left"/></svg></button>
-          <button data-do="frameRight" title="Move frame right"><svg class="i"><use href="icons.svg#right"/></svg></button>
           <button data-do="delFrame" title="Delete frame"><svg class="i"><use href="icons.svg#trash"/></svg></button>
           <label><input type="checkbox" data-opt="onion"> Onion</label>
-          <input type="range" data-opt="onionN" min="1" max="4" style="max-width: 70px" title="Onion skin frames"><span class="out" data-out="onionN"></span>
-          <select data-opt="loop" title="Playback"><option value="loop">Loop</option><option value="pingpong">Ping-pong</option></select>
+          <button data-pop="pop-frames" title="Speed, playback, onion skin"><svg class="i"><use href="icons.svg#dots"/></svg></button>
         </div>
         <div id="frames"></div>
       </div>
@@ -608,6 +599,57 @@
     <button data-do="closeKeys" style="background: var(--well); color: var(--text)">Close</button>
   </div>
 </dialog>
+<!-- small menus for the less common things; opened by [data-pop] buttons -->
+<div class="pop" id="pop-tools" hidden></div>
+<div class="pop" id="pop-panels" hidden>
+  <div id="toggles">
+    <button data-toggle="tools" style="--c: var(--pink)" title="Tools panel"><svg class="i"><use href="icons.svg#tools"/></svg>Tools</button>
+    <button data-toggle="brush" style="--c: var(--lime)" title="Tool options panel"><svg class="i"><use href="icons.svg#brush"/></svg>Options</button>
+    <button data-toggle="color" style="--c: var(--cyan)" title="Color panel"><svg class="i"><use href="icons.svg#logo"/></svg>Color</button>
+    <button data-toggle="layers" style="--c: var(--yellow)" title="Layers panel"><svg class="i"><use href="icons.svg#layers"/></svg>Layers</button>
+    <button data-toggle="frames" style="--c: var(--orange)" title="Timeline panel"><svg class="i"><use href="icons.svg#timeline"/></svg>Timeline</button>
+    <button data-toggle="preview" style="--c: var(--violet)" title="Preview panel"><svg class="i"><use href="icons.svg#preview"/></svg>Preview</button>
+    <button data-toggle="history" style="--c: var(--cream)" title="History panel"><svg class="i"><use href="icons.svg#history"/></svg>History</button>
+  </div>
+  <hr>
+  <button data-do="layouts"><svg class="i"><use href="icons.svg#layout"/></svg>Layouts &amp; settings…</button>
+</div>
+<div class="pop" id="pop-edit" hidden>
+  <button data-do="selectAll"><svg class="i"><use href="icons.svg#select"/></svg>Select all</button>
+  <button data-do="deselect"><svg class="i"><use href="icons.svg#close"/></svg>Deselect</button>
+  <button data-do="invertSel"><svg class="i"><use href="icons.svg#swap"/></svg>Invert selection</button>
+  <button data-do="clear"><svg class="i"><use href="icons.svg#eraser"/></svg>Erase selection</button>
+  <button data-do="fillSel"><svg class="i"><use href="icons.svg#fill"/></svg>Fill with FG color</button>
+  <hr>
+  <button data-do="flipH"><svg class="i"><use href="icons.svg#flip-h"/></svg>Flip horizontal</button>
+  <button data-do="flipV"><svg class="i"><use href="icons.svg#flip-v"/></svg>Flip vertical</button>
+  <button data-do="rotCW"><svg class="i"><use href="icons.svg#rot-cw"/></svg>Rotate 90° CW</button>
+  <button data-do="rotCCW"><svg class="i"><use href="icons.svg#rot-ccw"/></svg>Rotate 90° CCW</button>
+  <button data-do="rotZoom"><svg class="i"><use href="icons.svg#resize"/></svg>Rotate / zoom…</button>
+</div>
+<div class="pop" id="pop-layer" hidden>
+  <button data-do="renameLayer"><svg class="i"><use href="icons.svg#rename"/></svg>Rename layer</button>
+  <button data-do="mergeDown"><svg class="i"><use href="icons.svg#merge"/></svg>Merge layer down</button>
+  <button data-do="flatten"><svg class="i"><use href="icons.svg#layers"/></svg>Flatten image</button>
+  <button data-do="importLayer"><svg class="i"><use href="icons.svg#image"/></svg>Import image as layer</button>
+</div>
+<div class="pop" id="pop-frames" hidden>
+  <label>Speed <input type="range" id="fps" min="1" max="60"><span class="out"><span id="fpsOut"></span> fps</span></label>
+  <label>Playback <select data-opt="loop"><option value="loop">Loop</option><option value="pingpong">Ping-pong</option></select></label>
+  <label>Onion skin frames <input type="range" data-opt="onionN" min="1" max="4"><span class="out" data-out="onionN"></span></label>
+  <label><input type="checkbox" data-opt="onionTint"> Tint onion skins</label>
+  <hr>
+  <button data-do="frameLeft"><svg class="i"><use href="icons.svg#left"/></svg>Move frame left</button>
+  <button data-do="frameRight"><svg class="i"><use href="icons.svg#right"/></svg>Move frame right</button>
+  <button data-do="reverseFrames"><svg class="i"><use href="icons.svg#repeat"/></svg>Reverse frames</button>
+</div>
+<div class="pop" id="pop-view" hidden>
+  <button data-flag="mirrorX"><svg class="i"><use href="icons.svg#mirror-x"/></svg>Mirror left / right</button>
+  <button data-flag="mirrorY"><svg class="i"><use href="icons.svg#mirror-y"/></svg>Mirror top / bottom</button>
+  <button data-flag="tile"><svg class="i"><use href="icons.svg#tile"/></svg>Tile mode</button>
+  <label><input type="checkbox" data-opt="rulers"> Rulers</label>
+  <label>Tile grid <select data-opt="tileGrid"><option value="0">Off</option><option value="4">4 px</option><option value="8">8 px</option><option value="16">16 px</option><option value="32">32 px</option></select></label>
+</div>
 <div id="toast"></div>
 <div id="home">
   <div class="homeIn">
