@@ -39,7 +39,7 @@ The Android build needs JDK 21 and an Android SDK (`android/local.properties` �
 
 GitHub Actions builds everything:
 
-- **Every push and pull request** (`ci.yml`) runs the tests and builds a debug APK, downloadable from the run's artifacts.
+- **Started by hand** (`ci.yml`, Actions → CI → Run workflow): runs the tests and builds a debug APK, downloadable from the run's artifacts.
 - **Every `v*` tag** (`release.yml`) builds a release APK, an AAB for the Play Store and a zip of the web version,
   and publishes them as a GitHub release. Tags with a suffix (`v1.2.0-beta.1`) become pre-releases.
 
